@@ -1,19 +1,34 @@
 # 4%定投法实验室 — Docker 部署包
 
-把「定投实验室」静态网页打包成轻量 Nginx 容器，通过 GitHub Actions 自动构建镜像并推送到 **GitHub Container Registry（ghcr.io）**，最后部署到自己的服务器。
+把「定投实验室」打包成一个轻量容器：**Node.js 单进程同时提供网页 + 策略同步 API**，通过 GitHub Actions 自动构建镜像并推送到 **GitHub Container Registry（ghcr.io）**，最后部署到自己的服务器。
 
 全程**本地不需要安装 Docker**——只需 git 把代码推到 GitHub，构建在云端完成。
+
+> v3 更新：改为**账号登录**——打开网址先登录/注册，策略全部保存在服务器按账号隔离，前端**不存任何数据到浏览器**。换设备登录同一账号即可看到全部策略。数据用 Docker 数据卷持久化。
 
 ## 文件说明
 
 | 文件 | 作用 |
 |---|---|
-| `index.html` | 应用本体（纯前端单文件，无外部依赖） |
-| `Dockerfile` | 基于 nginx:1.27-alpine 构建镜像 |
-| `nginx.conf` | 站点配置（UTF-8、gzip、入口页禁缓存） |
+| `index.html` | 应用本体（单文件前端，含云同步界面） |
+| `server.js` | 零依赖后端：静态托管 + 策略同步 API |
+| `Dockerfile` | 基于 node:22-alpine 构建镜像 |
 | `.dockerignore` | 构建时排除无关文件 |
 | `.github/workflows/docker-publish.yml` | GitHub Actions 自动构建推送到 GHCR（核心） |
 | `build-and-push.sh` | 本地手动构建推送脚本（备用，需本地 Docker） |
+
+## 登录与数据是怎么工作的
+
+- 打开网址先看到**登录页**：可注册新账号（用户名 3-32 位字母/数字/下划线/连字符，密码至少 6 位），或登录已有账号
+- 登录后自动从服务器拉取**该账号自己的**策略；保存、删除、清空都**实时写回服务器**
+- 不同账号的数据互相隔离，互不可见
+- 前端**不保存任何策略到浏览器 localStorage**，数据只在服务端；关闭浏览器、换电脑，登录后都能看到
+- 登录状态用 httpOnly cookie 维持（有效期 30 天），登出即失效
+- 密码以 **scrypt 加盐哈希**存储，服务器上不保存明文
+
+> 前提：必须通过 `http://服务器IP:端口` 访问才能登录。本地双击 `index.html`（file://）打开时没有后端，登录会失败——这是正常的，请用服务器网址访问。
+>
+> 注意：会话存在服务端内存里，**服务器/容器重启后需要重新登录一次**（策略数据不受影响，仍在数据卷里）。
 
 ---
 
@@ -56,34 +71,38 @@ git push -u origin main
 
 ### 第 4 步：确认镜像已推送
 
-构建成功后，在仓库页面左侧（或你的 GitHub 头像 → **Packages**）能看到 `dca-lab` 这个包，点进去能看到标签：
-
-- 推 main → `latest` 标签
-- 打标签 `v1.0` → `v1.0` 标签
-- 每次提交还带一个 `sha-xxxx` 标签便于追溯
-
-镜像地址为 `ghcr.io/你的用户名/dca-lab:latest`。
+构建成功后，在仓库页面左侧（或你的 GitHub 头像 → **Packages**）能看到 `dca-lab` 这个包。镜像地址为 `ghcr.io/你的用户名/dca-lab:latest`。
 
 ### 第 5 步：设置包可见性（关键）
 
 GHCR 包**默认继承仓库可见性**，但首次常需手动确认：
 
-进入包页面 → **Package settings** → 找到 **Change visibility**：
+进入包页面 → **Package settings** → **Change visibility**：
 - 仓库是 Public → 设为 **Public**（这样服务器 `docker pull` 免登录）
 - 仓库是 Private → 保持 **Inherit/Private**（服务器需配 PAT，见文末）
 
-### 第 6 步：服务器部署
+### 第 6 步：服务器部署（注意数据卷！）
 
 SSH 到你的服务器（需已装 Docker）：
 
 ```bash
+# 创建一个数据卷用于持久化策略数据（首次部署执行一次即可）
+docker volume create dca-data
+
 docker pull ghcr.io/你的用户名/dca-lab:latest
-docker run -d --name dca-lab -p 8080:80 --restart unless-stopped ghcr.io/你的用户名/dca-lab:latest
+
+docker run -d --name dca-lab \
+  -p 8080:80 \
+  -v dca-data:/app/data \
+  --restart unless-stopped \
+  ghcr.io/你的用户名/dca-lab:latest
 ```
 
 浏览器打开 `http://服务器IP:8080` 即可使用。
 
-> 注意：镜像名里的用户名/仓库名必须是**小写**（workflow 已自动把大写归一化），拉取时也用小写。
+> **`-v dca-data:/app/data` 千万不要省**：策略数据保存在这里。省略的话容器一删除/重建，云端策略就全丢了。
+
+> 镜像名里的用户名/仓库名必须是**小写**（workflow 已自动把大写归一化），拉取时也用小写。
 
 ---
 
@@ -98,9 +117,9 @@ git push origin v1.0
 
 Actions 会产出 `ghcr.io/你的用户名/dca-lab:v1.0`。
 
-### 更新应用
+### 更新应用（数据不丢）
 
-改完 `index.html` 后：
+改完 `index.html` 或 `server.js` 后：
 
 ```bash
 git add .
@@ -113,12 +132,25 @@ git push
 ```bash
 docker pull ghcr.io/你的用户名/dca-lab:latest
 docker rm -f dca-lab
-docker run -d --name dca-lab -p 8080:80 --restart unless-stopped ghcr.io/你的用户名/dca-lab:latest
+docker run -d --name dca-lab \
+  -p 8080:80 \
+  -v dca-data:/app/data \
+  --restart unless-stopped \
+  ghcr.io/你的用户名/dca-lab:latest
+```
+
+因为用了同一个数据卷 `dca-data`，重建容器后云端策略**原封不动**。
+
+### 备份云端数据
+
+```bash
+# 把数据卷里的策略文件拷出来备份
+docker cp dca-lab:/app/data/strategies.json ./strategies-backup.json
 ```
 
 ### 想用 80 端口 / 配域名
 
-把 `-p 8080:80` 改成 `-p 80:80`，前面挂 Nginx 反代并配域名更稳妥。容器内部固定监听 80。
+把 `-p 8080:80` 改成 `-p 80:80`，前面挂 Nginx 反代并配域名、上 HTTPS 更稳妥。容器内部固定监听 80。
 
 ### 私有仓库：服务器拉取需登录
 
@@ -135,25 +167,37 @@ docker pull ghcr.io/你的用户名/dca-lab:latest
 
 ---
 
-## 数据说明
+## API 说明（供参考）
 
-应用所有计算在浏览器本地完成；保存的策略存在**各自浏览器的 localStorage**，不上传服务器。多人访问时各自的数据互相隔离，无需数据库。
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/health` | 健康检查，返回 `{"ok":true}` |
+| POST | `/api/register` | 注册，body `{"username","password"}`，成功即登录 |
+| POST | `/api/login` | 登录，body `{"username","password"}` |
+| POST | `/api/logout` | 登出，清除会话 cookie |
+| GET | `/api/me` | 当前登录用户，未登录返回 401 |
+| GET | `/api/strategies` | 读取当前用户的策略（需登录） |
+| POST | `/api/strategies` | 覆盖保存当前用户的策略，body `{"strategies":[...]}`（需登录） |
+
+数据文件（都在数据卷 `/app/data` 下）：
+- `users.json`：账号表，存 `salt` + `scrypt` 哈希，不含明文密码
+- `strategies.json`：按用户名分区的策略快照
+
+写入采用临时文件 + 改名的方式原子落盘，避免写一半崩溃损坏。
+
+## 数据与安全说明
+
+- 策略**只存服务端**，按账号隔离；前端不写浏览器 localStorage
+- 密码 scrypt 加盐哈希存储；会话用 httpOnly cookie（JS 读不到，降低 XSS 盗取风险）
+- **强烈建议给站点配置 HTTPS**：登录密码和策略在公网明文 HTTP 下可被中间人看到
+- 会话存在服务端内存，重启后需重新登录（数据不丢）
+- 镜像很小（Node alpine + 单页面，约 50MB 级），GitHub Actions 免费额度完全够个人使用
 
 ## 备用：本地手动构建（需本地 Docker）
 
-若想在本地构建，用 Docker Hub 为目的地的旧方式：
-
-```bash
-chmod +x build-and-push.sh
-./build-and-push.sh 你的DockerHub用户名 [标签]
-```
-
-或手动构建测试：
-
 ```bash
 docker build -t dca-lab:test .
-docker run -d --name dca-test -p 8080:80 dca-lab:test
-curl -I http://127.0.0.1:8080   # 应返回 200
+docker volume create dca-data-test
+docker run -d --name dca-test -p 8080:80 -v dca-data-test:/app/data dca-lab:test
+curl http://127.0.0.1:8080/api/health   # 应返回 {"ok":true}
 ```
-
-> 镜像体积很小（Nginx alpine + 单个 HTML，约 10MB 级），GitHub Actions 免费额度完全够个人使用。

@@ -6,3 +6,6 @@ Dockerfile
 .dockerignore
 build-and-push.sh
 dca-miniprogram/
+data/
+_testdata/
+public/

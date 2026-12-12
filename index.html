@@ -61,13 +61,55 @@ th:first-child,td:first-child{text-align:left}
 .mini.danger:hover{border-color:var(--up);color:var(--up)}
 .saved-meta{font-size:11px;color:var(--sub);margin-top:6px}
 .saved-detail{margin-top:10px;border-top:1px solid var(--line);padding-top:4px}
+/* 云同步 */
+.cloud-tip{font-size:11px;color:var(--sub);line-height:1.7;background:#f8f9fc;border-radius:8px;padding:9px 11px;margin:0 0 12px}
+.cloud-tip b{color:var(--ink)}
+.cloud-row{display:flex;gap:8px}
+.cloud-row .btn{flex:1;padding:10px 6px;border:1px solid var(--line);background:#fff;border-radius:8px;font-size:13px;cursor:pointer;font-family:inherit;color:var(--accent)}
+.cloud-row .btn:hover{border-color:var(--accent);background:var(--accent-soft)}
+.cloud-status{font-size:12px;margin-top:10px;min-height:18px;line-height:1.6}
+.cloud-status.ok{color:var(--down)}
+.cloud-status.err{color:var(--up)}
+.cloud-status.busy{color:var(--sub)}
+.cloud-foot{font-size:11px;color:var(--sub);margin-top:9px;line-height:1.6}
+/* 登录页 */
+#authView{position:fixed;inset:0;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:20px;z-index:99}
+.auth-card{background:var(--card);border:1px solid var(--line);border-radius:16px;width:100%;max-width:380px;padding:30px 28px;box-shadow:0 8px 30px rgba(20,30,50,.06)}
+.auth-card h1{font-size:20px;margin:0 0 4px;text-align:center}
+.auth-card .sub{font-size:12px;color:var(--sub);text-align:center;margin:0 0 22px}
+.auth-tabs{display:flex;gap:6px;margin-bottom:18px}
+.auth-tabs button{flex:1;padding:9px;border:1px solid var(--line);background:#fff;border-radius:8px;font-size:13px;color:var(--sub);cursor:pointer;font-family:inherit}
+.auth-tabs button.on{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
+.auth-msg{font-size:12px;min-height:18px;margin-top:10px;line-height:1.5}
+.auth-msg.err{color:var(--up)}
+.auth-msg.ok{color:var(--down)}
+#appView{display:none}
 </style>
 </head>
 <body>
+<div id="authView">
+  <div class="auth-card">
+    <h1>4% 定投法实验室</h1>
+    <p class="sub">登录后使用 · 策略保存在服务器，换设备可查看</p>
+    <div class="auth-tabs">
+      <button id="tabLogin" class="on">登录</button>
+      <button id="tabRegister">注册</button>
+    </div>
+    <label>用户名</label>
+    <input type="text" id="authUser" placeholder="3-32 位字母/数字/下划线/连字符" autocomplete="username">
+    <label>密码</label>
+    <input type="password" id="authPass" placeholder="至少 6 位" autocomplete="current-password">
+    <button class="btn-primary" id="authSubmit">登录</button>
+    <div class="auth-msg" id="authMsg"></div>
+  </div>
+</div>
+
+<div id="appView">
 <div class="wrap">
 <header>
   <h1>4% 定投法实验室 <span class="badge">参数求解</span></h1>
   <p>录入指数估值，自动算出越跌越买的分档计划，并可保存策略。</p>
+  <div style="float:right;text-align:right;font-size:12px;color:var(--sub)" id="userBar"></div>
 </header>
 
 <div class="layout">
@@ -118,6 +160,14 @@ th:first-child,td:first-child{text-align:left}
       <input type="number" id="capital" value="100000" min="1000" step="1000">
       <button class="btn-primary" id="saveBtn">保存当前策略</button>
     </div>
+
+    <div class="card">
+      <h2><span class="ttl"><span class="dot"></span>3 · 账号与同步</span></h2>
+      <p class="cloud-tip">策略实时保存在<b>服务器</b>（按账号隔离），换设备打开同一网址、登录同一账号即可查看。本机浏览器<b>不保存</b>任何策略数据。</p>
+      <div class="cloud-status" id="cloudStatus"></div>
+      <div class="cloud-foot" id="cloudMeta"></div>
+      <button class="btn" id="logoutBtn" style="width:100%;padding:10px;border:1px solid var(--line);background:#fff;border-radius:8px;font-size:13px;cursor:pointer;font-family:inherit;color:var(--sub);margin-top:12px">退出登录</button>
+    </div>
   </div>
 
   <div>
@@ -165,9 +215,24 @@ th:first-child,td:first-child{text-align:left}
   本工具用于验证「4% 定投法」的参数逻辑。估值由用户自行录入，仅供方法学习，不构成投资建议。
 </div>
 </div>
+</div>
 
 <script>
-const STORE_KEY='dca4p_strategies_v1';
+// 策略只存在服务端；内存镜像用于渲染，不写浏览器本地存储
+let savedStrategies=[];
+let currentUser=null;
+
+// ---- API 助手 ----
+async function api(path,opt){
+  const r=await fetch(path,Object.assign({credentials:'same-origin',cache:'no-store'},opt||{}));
+  const j=await r.json().catch(()=>({ok:false,error:'服务器返回格式异常'}));
+  if(!r.ok||!j.ok){const e=new Error(j.error||('请求失败 '+r.status));e.status=r.status;throw e;}
+  return j;
+}
+function cloudMsg(text,cls){
+  const el=$('#cloudStatus');if(!el)return;
+  el.textContent=text;el.className='cloud-status'+(cls?' '+cls:'');
+}
 const VT={pe:'市盈率',pb:'市净率',ps:'市销率',div:'股息率'};
 const LOW_IS_CHEAP=v=>v!=='div';
 const ARTICLE_W={
@@ -212,10 +277,12 @@ function bind(){
   bindSeg('mode',v=>{state.mode=v;$('#manualBox').style.display=v==='manual'?'block':'none';render()});
   bindSeg('weight',v=>{state.weight=v;render()});
   $('#saveBtn').onclick=saveStrategy;
-  $('#clearBtn').onclick=()=>{
-    if(!confirm('确定清空全部已保存策略？此操作不可恢复。'))return;
-    saveStore([]);renderSaved();
-  };
+  $('#clearBtn').onclick=clearAll;
+  $('#logoutBtn').onclick=doLogout;
+  $('#authSubmit').onclick=doAuth;
+  $('#tabLogin').onclick=()=>setAuthMode('login');
+  $('#tabRegister').onclick=()=>setAuthMode('register');
+  $('#authPass').onkeydown=e=>{if(e.key==='Enter')doAuth()};
 }
 function bindSeg(id,cb){
   document.querySelectorAll('#'+id+' button').forEach(b=>b.onclick=()=>{
@@ -314,21 +381,33 @@ function drawTable(plan){
   plan.rows.forEach(r=>{
     const cur=r.i===state.curStep?' <span style="color:var(--accent)">当前</span>':'';
     const bg=r.i===state.curStep?' style="background:var(--accent-soft)"':'';
-    h+=`<tr${bg}><td>第 ${r.i} 档${cur}</td><td>${(r.cum*100).toFixed(1)}%</td><td>${fmtVal(r.value)}</td><td>${r.w}</td><td>${Math.round(r.amount).toLocaleString()}</td><td><b>${Math.round(r.cumAmt).toLocaleString()}</b></td></tr>`;
+    h+=`<tr${bg}><td>第 ${r.i} 档${cur}</td><td>${(r.cum*100).toFixed(1)}%</td><td>${fmtVal(r.value)}</td><td>${r.w}</td><td>${num(r.amount)}</td><td><b>${num(r.cumAmt)}</b></td></tr>`;
   });
   $('#planTable').innerHTML=h;
 }
 
-function loadStore(){try{return JSON.parse(localStorage.getItem(STORE_KEY))||[]}catch(e){return[]}}
-function saveStore(arr){try{localStorage.setItem(STORE_KEY,JSON.stringify(arr));return true}catch(e){alert('浏览器不允许本地存储，无法保存。');return false}}
 function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function num(v){const n=Number(v);return isFinite(n)?Math.round(n).toLocaleString():'—'}
 function fmtTime(iso){
   const d=new Date(iso);
   if(isNaN(d.getTime()))return '';
   const p=n=>String(n).padStart(2,'0');
   return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes());
 }
-function saveStrategy(){
+async function pushStrategies(msg){
+  // 把内存中的策略整份保存到服务端
+  cloudMsg('正在保存…','busy');
+  try{
+    const j=await api('/api/strategies',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({strategies:savedStrategies})});
+    cloudMsg('✓ '+msg+' · 已保存到服务器（'+j.count+' 条）','ok');
+    $('#cloudMeta').textContent='上次保存：'+fmtTime(j.updatedAt||new Date().toISOString())+' · 账号 '+currentUser;
+  }catch(e){
+    cloudMsg('保存失败：'+e.message,'err');
+    // 保存失败则回滚内存镜像，避免界面与服务器不一致
+    try{const j=await api('/api/strategies');savedStrategies=j.strategies||[];renderSaved();}catch(e2){}
+  }
+}
+async function saveStrategy(){
   const D=calcD();if(isNaN(D))return;
   const plan=buildPlan();
   const item={
@@ -337,8 +416,16 @@ function saveStrategy(){
     rows:plan.rows.map(r=>({i:r.i,value:r.value,cum:r.cum,w:r.w,amount:r.amount,cumAmt:r.cumAmt})),
     savedAt:new Date().toISOString()
   };
-  const arr=loadStore();arr.unshift(item);
-  if(saveStore(arr))renderSaved();
+  savedStrategies.unshift(item);
+  renderSaved();
+  await pushStrategies('已保存「'+item.name+'」');
+}
+async function clearAll(){
+  if(!savedStrategies.length){cloudMsg('当前没有策略。');return;}
+  if(!confirm('确定清空全部已保存策略？此操作不可恢复。'))return;
+  savedStrategies=[];
+  renderSaved();
+  await pushStrategies('已清空全部策略');
 }
 function detailTable(it){
   let h='<table><thead><tr><th>档位</th><th>累计跌幅</th><th>指标值</th><th>权重</th><th>投入金额</th><th>合计投入</th></tr></thead><tbody>';
@@ -346,11 +433,11 @@ function detailTable(it){
     const cs=it.curStep||1;
     const cur=r.i===cs?' <span style="color:var(--accent)">当前</span>':'';
     const bg=r.i===cs?' style="background:var(--accent-soft)"':'';
-    h+=`<tr${bg}><td>第 ${r.i} 档${cur}</td><td>${(r.cum*100).toFixed(1)}%</td><td>${fmtVal(r.value,it.vtype)}</td><td>${r.w}</td><td>${Math.round(r.amount).toLocaleString()}</td><td><b>${Math.round(r.cumAmt).toLocaleString()}</b></td></tr>`});
+    h+=`<tr${bg}><td>第 ${r.i} 档${cur}</td><td>${(r.cum*100).toFixed(1)}%</td><td>${fmtVal(r.value,it.vtype)}</td><td>${r.w}</td><td>${num(r.amount)}</td><td><b>${num(r.cumAmt)}</b></td></tr>`});
   return h+'</tbody></table>';
 }
 function renderSaved(){
-  const arr=loadStore(),box=$('#savedList');
+  const arr=savedStrategies,box=$('#savedList');
   if(!arr.length){box.innerHTML='<p class="foot" style="margin:0">还没有保存的策略。设置好参数后点「保存当前策略」。</p>';return;}
   box.innerHTML=arr.map(it=>`
     <div class="saved-item" data-id="${it.id}">
@@ -362,7 +449,7 @@ function renderSaved(){
           <button class="mini danger" data-act="del">删除</button>
         </div>
       </div>
-      <div class="saved-meta">D ${(it.D*100).toFixed(1)}% · ${it.N}份 · 每档${(it.p*100).toFixed(1)}% · 资金${it.capital.toLocaleString()} · ${fmtTime(it.savedAt)}</div>
+      <div class="saved-meta">D ${((it.D||0)*100).toFixed(1)}% · ${it.N||'—'}份 · 每档${((it.p||0)*100).toFixed(1)}% · 资金${num(it.capital)} · ${fmtTime(it.savedAt)}</div>
       <div class="saved-detail" style="display:none">${detailTable(it)}</div>
     </div>`).join('');
 }
@@ -370,9 +457,14 @@ function bindSaved(){
   $('#savedList').onclick=e=>{
     const btn=e.target.closest('button[data-act]');if(!btn)return;
     const item=btn.closest('.saved-item'),id=+item.dataset.id;
-    const arr=loadStore(),it=arr.find(x=>x.id===id);if(!it)return;
+    const it=savedStrategies.find(x=>x.id===id);if(!it)return;
     const act=btn.dataset.act;
-    if(act==='del'){saveStore(arr.filter(x=>x.id!==id));renderSaved();}
+    if(act==='del'){
+      if(!confirm('确定删除「'+it.name+'」？'))return;
+      savedStrategies=savedStrategies.filter(x=>x.id!==id);
+      renderSaved();
+      pushStrategies('已删除「'+it.name+'」');
+    }
     else if(act==='view'){
       const d=item.querySelector('.saved-detail');
       const show=d.style.display==='none';
@@ -391,7 +483,66 @@ function bindSaved(){
     }
   };
 }
-bind();bindSaved();render();renderSaved();
+// ===== 账号认证 =====
+let authMode='login';
+function setAuthMode(m){
+  authMode=m;
+  $('#tabLogin').classList.toggle('on',m==='login');
+  $('#tabRegister').classList.toggle('on',m==='register');
+  $('#authSubmit').textContent=m==='login'?'登录':'注册';
+  $('#authMsg').textContent='';$('#authMsg').className='auth-msg';
+}
+function authMsg(text,cls){const el=$('#authMsg');el.textContent=text;el.className='auth-msg'+(cls?' '+cls:'')}
+async function doAuth(){
+  const username=($('#authUser').value||'').trim(),password=$('#authPass').value;
+  if(!username||!password){authMsg('请填写用户名和密码。','err');return;}
+  authMsg('正在'+(authMode==='login'?'登录':'注册')+'…');
+  try{
+    const j=await api('/api/'+(authMode==='login'?'login':'register'),{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({username,password})
+    });
+    currentUser=j.username;
+    $('#authPass').value='';
+    enterApp();
+  }catch(e){authMsg(e.message,'err');}
+}
+async function doLogout(){
+  try{await api('/api/logout',{method:'POST'})}catch(e){}
+  currentUser=null;savedStrategies=[];
+  $('#appView').style.display='none';$('#authView').style.display='flex';
+  setAuthMode('login');
+}
+function enterApp(){
+  $('#authView').style.display='none';$('#appView').style.display='block';
+  $('#userBar').innerHTML='已登录：<b>'+escapeHtml(currentUser)+'</b>';
+  render();
+  loadStrategies();
+}
+async function loadStrategies(){
+  cloudMsg('正在加载服务器策略…','busy');
+  try{
+    const j=await api('/api/strategies');
+    savedStrategies=Array.isArray(j.strategies)?j.strategies:[];
+    renderSaved();
+    cloudMsg('✓ 已连接服务器，策略数与账号「'+currentUser+'」同步。','ok');
+    $('#cloudMeta').textContent=j.updatedAt?('上次保存：'+fmtTime(j.updatedAt)+' · 账号 '+currentUser):('账号 '+currentUser+' · 暂无保存记录');
+  }catch(e){
+    cloudMsg('加载失败：'+e.message,'err');
+  }
+}
+async function bootstrap(){
+  bind();bindSaved();render();renderSaved();
+  try{
+    const me=await api('/api/me');
+    currentUser=me.username;
+    enterApp();
+  }catch(e){
+    $('#authView').style.display='flex';$('#appView').style.display='none';
+    setAuthMode('login');
+  }
+}
+bootstrap();
 </script>
 </body>
 </html>
