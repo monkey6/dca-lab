@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>4% 定投法实验室</title>
+<style>
+:root{
+  --bg:#f6f7f9; --card:#fff; --ink:#1c2430; --sub:#68758a; --line:#e6e9ef;
+  --accent:#2f6bff; --accent-soft:#eaf0ff; --up:#d9342b; --down:#12924a;
+  --warn:#b26a00; --warn-soft:#fff4e0; --radius:12px;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--ink);font-size:14px;line-height:1.55}
+.wrap{max-width:1280px;margin:0 auto;padding:24px 20px 60px}
+header h1{font-size:22px;font-weight:600;margin:0 0 4px}
+header p{margin:0;color:var(--sub);font-size:13px}
+.badge{display:inline-block;background:var(--accent-soft);color:var(--accent);font-size:12px;padding:2px 9px;border-radius:20px;margin-left:8px;vertical-align:middle}
+.layout{display:grid;grid-template-columns:340px 1fr;gap:20px;margin-top:22px;align-items:start}
+@media(max-width:900px){.layout{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:18px 20px}
+.card+.card{margin-top:16px}
+.card h2{font-size:14px;font-weight:600;margin:0 0 14px;display:flex;align-items:center;justify-content:space-between;gap:7px}
+.card h2 .dot{width:7px;height:7px;border-radius:50%;background:var(--accent);display:inline-block}
+.card h2 .ttl{display:flex;align-items:center;gap:7px}
+label{display:block;font-size:12px;color:var(--sub);margin:12px 0 5px}
+select,input[type=number],input[type=text]{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);font-size:14px;font-family:inherit}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.seg button{flex:1;min-width:60px;padding:7px 4px;border:1px solid var(--line);background:#fff;border-radius:8px;color:var(--sub);font-size:12px;cursor:pointer;font-family:inherit}
+.seg button.on{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
+.meta{font-size:12px;color:var(--sub);background:#f8f9fc;border-radius:8px;padding:10px 12px;margin-top:12px;line-height:1.7}
+.meta b{color:var(--ink)}
+.divider{height:1px;background:var(--line);margin:16px 0}
+.btn-primary{width:100%;margin-top:18px;padding:11px;border:1px solid var(--accent);background:var(--accent);color:#fff;border-radius:8px;font-size:14px;font-weight:500;cursor:pointer;font-family:inherit}
+.btn-primary:hover{opacity:.9}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+@media(max-width:700px){.metrics{grid-template-columns:repeat(2,1fr)}}
+.metric{background:#f8f9fc;border-radius:10px;padding:14px 16px}
+.metric .k{font-size:12px;color:var(--sub)}
+.metric .v{font-size:25px;font-weight:600;margin-top:3px;line-height:1.2}
+.metric .v small{font-size:14px;font-weight:400;color:var(--sub)}
+.chart-title{font-size:13px;font-weight:600;margin:0 0 4px}
+.chart-sub{font-size:12px;color:var(--sub);margin:0 0 10px}
+svg{width:100%;display:block;overflow:visible}
+table{width:100%;border-collapse:collapse;font-size:12px;margin-top:6px}
+th,td{padding:8px 10px;text-align:right;border-bottom:1px solid var(--line)}
+th{color:var(--sub);font-weight:500;background:#fafbfd}
+th:first-child,td:first-child{text-align:left}
+.note{font-size:12px;line-height:1.7;margin-top:10px;padding:10px 12px;background:var(--warn-soft);border-radius:8px;color:var(--warn)}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--sub);margin-top:8px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.foot{margin-top:18px;font-size:11px;color:var(--sub);line-height:1.7}
+.tag{display:inline-block;background:var(--accent-soft);color:var(--accent);font-size:11px;padding:1px 7px;border-radius:10px;margin-left:4px}
+.saved-item{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:10px;background:#fcfdff}
+.saved-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.saved-actions{display:flex;gap:6px}
+.mini{padding:4px 9px;border:1px solid var(--line);background:#fff;border-radius:6px;font-size:11px;color:var(--sub);cursor:pointer;font-family:inherit}
+.mini:hover{border-color:var(--accent);color:var(--accent)}
+.mini.danger:hover{border-color:var(--up);color:var(--up)}
+.saved-meta{font-size:11px;color:var(--sub);margin-top:6px}
+.saved-detail{margin-top:10px;border-top:1px solid var(--line);padding-top:4px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>4% 定投法实验室 <span class="badge">参数求解</span></h1>
+  <p>录入指数估值，自动算出越跌越买的分档计划，并可保存策略。</p>
+</header>
+
+<div class="layout">
+  <div>
+    <div class="card">
+      <h2><span class="ttl"><span class="dot"></span>1 · 录入估值</span></h2>
+      <label>指数名称</label>
+      <input type="text" id="indexName" value="中证白酒" placeholder="例如：中证白酒">
+
+      <label>估值类型</label>
+      <select id="vtype">
+        <option value="pe">市盈率（PE）— 越低越买</option>
+        <option value="pb">市净率（PB）— 越低越买</option>
+        <option value="ps">市销率（PS）— 越低越买</option>
+        <option value="div">股息率 — 越高越买</option>
+      </select>
+
+      <label>当前指标值</label>
+      <input type="number" id="cur" value="21.07" step="0.01" min="0.0001">
+      <label id="extLabel">历史最低值</label>
+      <input type="number" id="ext" value="16.43" step="0.01" min="0.0001">
+      <div class="meta" id="derived"></div>
+    </div>
+
+    <div class="card">
+      <h2><span class="ttl"><span class="dot"></span>2 · 核心参数</span></h2>
+      <label>优化路径</label>
+      <div class="seg" id="mode">
+        <button data-v="shares" class="on">改份数 (p=4%)</button>
+        <button data-v="step">改步长 (N=10)</button>
+        <button data-v="manual">手动</button>
+      </div>
+      <div id="manualBox" style="display:none">
+        <label>份数 N</label><input type="number" id="manualN" value="6" min="2" max="20">
+        <label>每档跌幅 p (%)</label><input type="number" id="manualP" value="4" min="0.1" max="30" step="0.1">
+      </div>
+
+      <div class="divider"></div>
+      <label>权重策略（越往后买得越多）</label>
+      <div class="seg" id="weight">
+        <button data-v="article" class="on">文章经验</button>
+        <button data-v="linear">线性递增</button>
+        <button data-v="geo">几何递增</button>
+        <button data-v="flat">每份均等</button>
+      </div>
+
+      <label>计划总资金（元）</label>
+      <input type="number" id="capital" value="100000" min="1000" step="1000">
+      <button class="btn-primary" id="saveBtn">保存当前策略</button>
+    </div>
+  </div>
+
+  <div>
+    <div class="metrics">
+      <div class="metric"><div class="k">建议份数 N</div><div class="v" id="mN">—</div></div>
+      <div class="metric"><div class="k">每档跌幅 p</div><div class="v" id="mP">—</div></div>
+      <div class="metric"><div class="k">覆盖跌幅</div><div class="v" id="mCover">—</div></div>
+      <div class="metric"><div class="k">计划总资金</div><div class="v" id="mCap">—</div></div>
+    </div>
+
+    <div class="card" style="margin-top:16px">
+      <p class="chart-title">跌幅阶梯与每档投入</p>
+      <p class="chart-sub" id="ladderSub"></p>
+      <svg id="ladder" viewBox="0 0 620 250" role="img" aria-label="各档指标值与投入金额柱状图"></svg>
+      <div class="legend">
+        <span><i style="background:var(--accent)"></i>该档投入金额</span>
+        <span><i style="background:var(--up)"></i>指标值</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2><span class="ttl"><span class="dot"></span>定投计划明细</span></h2>
+      <div style="overflow-x:auto">
+      <table>
+        <thead><tr><th>档位</th><th>累计跌幅</th><th>指标值</th><th>权重</th><th>投入金额</th></tr></thead>
+        <tbody id="planTable"></tbody>
+      </table>
+      </div>
+      <div id="insight"></div>
+    </div>
+
+    <div class="card">
+      <h2><span class="ttl"><span class="dot"></span>已保存策略</span><button class="mini" id="clearBtn">清空全部</button></h2>
+      <div id="savedList"></div>
+    </div>
+  </div>
+</div>
+
+<div class="foot" style="text-align:center;margin-top:24px">
+  本工具用于验证「4% 定投法」的参数逻辑。估值由用户自行录入，仅供方法学习，不构成投资建议。
+</div>
+</div>
+
+<script>
+const STORE_KEY='dca4p_strategies_v1';
+const VT={pe:'市盈率',pb:'市净率',ps:'市销率',div:'股息率'};
+const LOW_IS_CHEAP=v=>v!=='div';
+const ARTICLE_W={
+  3:[1,4,5],
+  5:[1,1.5,2,2.5,3],
+  6:[1,1,1.5,2,2,2.5],
+  7:[0.5,0.5,1,1.5,2,2,2.5],
+  10:[0.5,0.5,0.5,1,1,1,1,1,1.5,2]
+};
+const $=s=>document.querySelector(s);
+const state={name:'中证白酒',vtype:'pe',cur:21.07,ext:16.43,mode:'shares',weight:'article',capital:100000,manualN:6,manualP:0.04};
+
+function calcD(){
+  const cur=state.cur,ext=state.ext;
+  if(LOW_IS_CHEAP(state.vtype)){
+    if(cur<=0||ext<=0||ext>=cur) return NaN;
+    return 1-ext/cur;
+  }
+  if(cur<=0||ext<=0||cur>=ext) return NaN;
+  return 1-cur/ext;
+}
+function fmtVal(v,t){
+  const ty=t||state.vtype;
+  return ty==='div'?v.toFixed(2)+'%':v.toFixed(2);
+}
+function bind(){
+  $('#indexName').oninput=e=>state.name=e.target.value;
+  $('#vtype').onchange=e=>{
+    state.vtype=e.target.value;
+    $('#extLabel').textContent=LOW_IS_CHEAP(state.vtype)?'历史最低值':'历史最高值';
+    if(LOW_IS_CHEAP(state.vtype)){state.cur=21.07;state.ext=16.43;}
+    else{state.cur=5.69;state.ext=6.99;}
+    $('#cur').value=state.cur;$('#ext').value=state.ext;
+    render();
+  };
+  $('#cur').oninput=e=>{state.cur=+e.target.value;render()};
+  $('#ext').oninput=e=>{state.ext=+e.target.value;render()};
+  $('#capital').oninput=e=>{state.capital=Math.max(1000,+e.target.value||1000);render()};
+  $('#manualN').oninput=()=>{state.manualN=+$('#manualN').value;render()};
+  $('#manualP').oninput=()=>{state.manualP=+$('#manualP').value/100;render()};
+  bindSeg('mode',v=>{state.mode=v;$('#manualBox').style.display=v==='manual'?'block':'none';render()});
+  bindSeg('weight',v=>{state.weight=v;render()});
+  $('#saveBtn').onclick=saveStrategy;
+  $('#clearBtn').onclick=()=>{
+    if(!confirm('确定清空全部已保存策略？此操作不可恢复。'))return;
+    saveStore([]);renderSaved();
+  };
+}
+function bindSeg(id,cb){
+  document.querySelectorAll('#'+id+' button').forEach(b=>b.onclick=()=>{
+    document.querySelectorAll('#'+id+' button').forEach(x=>x.classList.remove('on'));
+    b.classList.add('on');cb(b.dataset.v);
+  });
+}
+function setSeg(id,v){document.querySelectorAll('#'+id+' button').forEach(b=>b.classList.toggle('on',b.dataset.v===v))}
+
+function solve(){
+  const D=calcD();
+  if(state.mode==='shares'){
+    const p=0.04,N=Math.max(2,Math.round(Math.log(1-D)/Math.log(1-p)));
+    return {p,N};
+  }
+  if(state.mode==='step'){
+    const N=10,p=1-Math.pow(1-D,1/N);
+    return {p,N};
+  }
+  return {p:state.manualP,N:state.manualN};
+}
+function weights(N){
+  if(state.weight==='flat') return Array(N).fill(1);
+  if(state.weight==='linear') return Array.from({length:N},(_,i)=>i+1);
+  if(state.weight==='geo') return Array.from({length:N},(_,i)=>Math.pow(2,i));
+  if(ARTICLE_W[N]) return ARTICLE_W[N].slice();
+  return Array.from({length:N},(_,i)=>1+i*1.2);
+}
+function buildPlan(){
+  const {p,N}=solve(),w=weights(N),sw=w.reduce((a,b)=>a+b,0);
+  const rows=[];let factor=1;
+  for(let i=0;i<N;i++){
+    factor*=LOW_IS_CHEAP(state.vtype)?(1-p):(1/(1-p));
+    rows.push({i:i+1,value:state.cur*factor,cum:1-Math.pow(1-p,i+1),w:w[i],amount:state.capital*w[i]/sw});
+  }
+  return {p,N,rows};
+}
+function render(){
+  const D=calcD();
+  if(isNaN(D)){
+    const hint=LOW_IS_CHEAP(state.vtype)?'当前值需大于历史最低值':'历史最高值需大于当前值';
+    $('#derived').innerHTML='<span style="color:var(--warn)">估值录入无效（'+hint+'），请检查。</span>';
+    ['#mN','#mP','#mCover','#mCap'].forEach(k=>$(k).textContent='—');
+    $('#ladder').innerHTML='';$('#planTable').innerHTML='';$('#insight').innerHTML='';$('#ladderSub').textContent='';
+    return;
+  }
+  const formula=state.vtype==='div'?'1 − '+state.cur+' / '+state.ext:'1 − '+state.ext+' / '+state.cur;
+  $('#derived').innerHTML='目标跌幅 <b>D = '+formula+' = '+(D*100).toFixed(1)+'%</b><br>即指标从当前值变到历史极值的幅度，也是本策略要覆盖的深度。';
+
+  const plan=buildPlan();
+  $('#mN').innerHTML=plan.N+' <small>份</small>';
+  $('#mP').innerHTML=(plan.p*100).toFixed(1)+'<small>%</small>';
+  $('#mCover').innerHTML=((1-Math.pow(1-plan.p,plan.N))*100).toFixed(1)+'<small>%</small>';
+  $('#mCap').innerHTML=(state.capital/10000).toFixed(1)+'<small>万</small>';
+  $('#ladderSub').textContent='每档 '+ (plan.p*100).toFixed(1)+'%，共 '+plan.N+' 档，覆盖 '+((1-Math.pow(1-plan.p,plan.N))*100).toFixed(1)+'%，末档指标值 '+fmtVal(plan.rows[plan.rows.length-1].value);
+
+  drawLadder(plan);drawTable(plan);
+
+  const last=plan.rows[plan.rows.length-1].value,target=state.ext;
+  const diff=Math.abs(last-target)/target;
+  let msg='末档指标值 <b>'+fmtVal(last)+'</b>，历史极值 <b>'+fmtVal(target)+'</b>，偏差 '+(diff*100).toFixed(1)+'%。';
+  msg+=diff<0.03?' 计划刚好覆盖到历史极值附近，参数合理。':' 偏差较大，可切换优化路径或手动微调份数/步长，使末档贴近历史极值。';
+  $('#insight').innerHTML='<div class="note">'+msg+'</div>';
+}
+function drawLadder(plan){
+  const svg=$('#ladder'),W=620,H=250,L=48,R=16,T=18,B=40;
+  const rows=plan.rows,n=rows.length,maxAmt=Math.max(...rows.map(r=>r.amount));
+  const bw=(W-L-R)/n,yTop=T,yBot=H-B,plotH=yBot-yTop;
+  let g='';
+  for(let k=0;k<=4;k++){
+    const y=yBot-plotH*k/4;
+    g+=`<line x1="${L}" y1="${y}" x2="${W-R}" y2="${y}" stroke="#eef0f5" stroke-width="1"/>`;
+  }
+  rows.forEach((r,i)=>{
+    const h=r.amount/maxAmt*plotH,x=L+i*bw+bw*0.18,w=bw*0.64,y=yBot-h;
+    g+=`<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="4" fill="var(--accent)" opacity="0.85"/>`;
+    g+=`<text x="${(x+w/2).toFixed(1)}" y="${(y-6).toFixed(1)}" text-anchor="middle" font-size="10" fill="var(--sub)">${(r.amount/1000).toFixed(1)}k</text>`;
+    g+=`<text x="${(x+w/2).toFixed(1)}" y="${yBot+16}" text-anchor="middle" font-size="11" fill="var(--ink)">${r.i}</text>`;
+    g+=`<text x="${(x+w/2).toFixed(1)}" y="${yBot+30}" text-anchor="middle" font-size="9" fill="var(--up)">${fmtVal(r.value)}</text>`;
+  });
+  g+=`<text x="${L-6}" y="${yTop+4}" text-anchor="end" font-size="10" fill="var(--sub)">金额</text>`;
+  g+=`<text x="${W-R}" y="${H-4}" text-anchor="end" font-size="10" fill="var(--sub)">档位 / 指标值</text>`;
+  svg.innerHTML=g;
+}
+function drawTable(plan){
+  let h='';
+  plan.rows.forEach(r=>{
+    h+=`<tr><td>第 ${r.i} 档</td><td>${(r.cum*100).toFixed(1)}%</td><td>${fmtVal(r.value)}</td><td>${r.w}</td><td>${Math.round(r.amount).toLocaleString()}</td></tr>`;
+  });
+  $('#planTable').innerHTML=h;
+}
+
+function loadStore(){try{return JSON.parse(localStorage.getItem(STORE_KEY))||[]}catch(e){return[]}}
+function saveStore(arr){try{localStorage.setItem(STORE_KEY,JSON.stringify(arr));return true}catch(e){alert('浏览器不允许本地存储，无法保存。');return false}}
+function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function fmtTime(iso){
+  const d=new Date(iso);
+  if(isNaN(d.getTime()))return '';
+  const p=n=>String(n).padStart(2,'0');
+  return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes());
+}
+function saveStrategy(){
+  const D=calcD();if(isNaN(D))return;
+  const plan=buildPlan();
+  const item={
+    id:Date.now(),name:(state.name||'未命名指数').trim(),vtype:state.vtype,
+    cur:state.cur,ext:state.ext,D:D,N:plan.N,p:plan.p,weight:state.weight,capital:state.capital,
+    rows:plan.rows.map(r=>({i:r.i,value:r.value,cum:r.cum,w:r.w,amount:r.amount})),
+    savedAt:new Date().toISOString()
+  };
+  const arr=loadStore();arr.unshift(item);
+  if(saveStore(arr))renderSaved();
+}
+function detailTable(it){
+  let h='<table><thead><tr><th>档位</th><th>累计跌幅</th><th>指标值</th><th>权重</th><th>投入金额</th></tr></thead><tbody>';
+  it.rows.forEach(r=>{h+=`<tr><td>第 ${r.i} 档</td><td>${(r.cum*100).toFixed(1)}%</td><td>${fmtVal(r.value,it.vtype)}</td><td>${r.w}</td><td>${Math.round(r.amount).toLocaleString()}</td></tr>`});
+  return h+'</tbody></table>';
+}
+function renderSaved(){
+  const arr=loadStore(),box=$('#savedList');
+  if(!arr.length){box.innerHTML='<p class="foot" style="margin:0">还没有保存的策略。设置好参数后点「保存当前策略」。</p>';return;}
+  box.innerHTML=arr.map(it=>`
+    <div class="saved-item" data-id="${it.id}">
+      <div class="saved-head">
+        <div><b>${escapeHtml(it.name)}</b><span class="tag">${VT[it.vtype]||it.vtype}</span></div>
+        <div class="saved-actions">
+          <button class="mini" data-act="view">查看</button>
+          <button class="mini" data-act="load">载入</button>
+          <button class="mini danger" data-act="del">删除</button>
+        </div>
+      </div>
+      <div class="saved-meta">D ${(it.D*100).toFixed(1)}% · ${it.N}份 · 每档${(it.p*100).toFixed(1)}% · 资金${it.capital.toLocaleString()} · ${fmtTime(it.savedAt)}</div>
+      <div class="saved-detail" style="display:none">${detailTable(it)}</div>
+    </div>`).join('');
+}
+function bindSaved(){
+  $('#savedList').onclick=e=>{
+    const btn=e.target.closest('button[data-act]');if(!btn)return;
+    const item=btn.closest('.saved-item'),id=+item.dataset.id;
+    const arr=loadStore(),it=arr.find(x=>x.id===id);if(!it)return;
+    const act=btn.dataset.act;
+    if(act==='del'){saveStore(arr.filter(x=>x.id!==id));renderSaved();}
+    else if(act==='view'){
+      const d=item.querySelector('.saved-detail');
+      const show=d.style.display==='none';
+      d.style.display=show?'block':'none';btn.textContent=show?'收起':'查看';
+    }else if(act==='load'){
+      state.name=it.name;state.vtype=it.vtype;state.cur=it.cur;state.ext=it.ext;
+      state.mode='manual';state.manualN=it.N;state.manualP=it.p;
+      state.weight=it.weight;state.capital=it.capital;
+      $('#indexName').value=state.name;$('#vtype').value=state.vtype;
+      $('#cur').value=state.cur;$('#ext').value=state.ext;$('#capital').value=state.capital;
+      $('#extLabel').textContent=LOW_IS_CHEAP(state.vtype)?'历史最低值':'历史最高值';
+      $('#manualN').value=state.manualN;$('#manualP').value=(state.manualP*100).toFixed(1);
+      $('#manualBox').style.display='block';
+      setSeg('mode','manual');setSeg('weight',state.weight);
+      render();window.scrollTo({top:0,behavior:'smooth'});
+    }
+  };
+}
+bind();bindSaved();render();renderSaved();
+</script>
+</body>
+</html>
