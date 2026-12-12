@@ -51,6 +51,8 @@ th:first-child,td:first-child{text-align:left}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
 .foot{margin-top:18px;font-size:11px;color:var(--sub);line-height:1.7}
 .tag{display:inline-block;background:var(--accent-soft);color:var(--accent);font-size:11px;padding:1px 7px;border-radius:10px;margin-left:4px}
+.curbar{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--sub);margin:0 0 10px}
+.curbar select{width:auto;padding:5px 8px;font-size:12px}
 .saved-item{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:10px;background:#fcfdff}
 .saved-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
 .saved-actions{display:flex;gap:6px}
@@ -138,9 +140,14 @@ th:first-child,td:first-child{text-align:left}
 
     <div class="card">
       <h2><span class="ttl"><span class="dot"></span>定投计划明细</span></h2>
+      <div class="curbar">
+        <span>当前已投至</span>
+        <select id="curStep"></select>
+        <span>档（蓝色「当前」标记会随之移动）</span>
+      </div>
       <div style="overflow-x:auto">
       <table>
-        <thead><tr><th>档位</th><th>累计跌幅</th><th>指标值</th><th>权重</th><th>投入金额</th></tr></thead>
+        <thead><tr><th>档位</th><th>累计跌幅</th><th>指标值</th><th>权重</th><th>投入金额</th><th>合计投入</th></tr></thead>
         <tbody id="planTable"></tbody>
       </table>
       </div>
@@ -171,7 +178,7 @@ const ARTICLE_W={
   10:[0.5,0.5,0.5,1,1,1,1,1,1.5,2]
 };
 const $=s=>document.querySelector(s);
-const state={name:'中证白酒',vtype:'pe',cur:21.07,ext:16.43,mode:'shares',weight:'article',capital:100000,manualN:6,manualP:0.04};
+const state={name:'中证白酒',vtype:'pe',cur:21.07,ext:16.43,mode:'shares',weight:'article',capital:100000,manualN:6,manualP:0.04,curStep:2};
 
 function calcD(){
   const cur=state.cur,ext=state.ext;
@@ -199,6 +206,7 @@ function bind(){
   $('#cur').oninput=e=>{state.cur=+e.target.value;render()};
   $('#ext').oninput=e=>{state.ext=+e.target.value;render()};
   $('#capital').oninput=e=>{state.capital=Math.max(1000,+e.target.value||1000);render()};
+  $('#curStep').onchange=e=>{state.curStep=+e.target.value;render()};
   $('#manualN').oninput=()=>{state.manualN=+$('#manualN').value;render()};
   $('#manualP').oninput=()=>{state.manualP=+$('#manualP').value/100;render()};
   bindSeg('mode',v=>{state.mode=v;$('#manualBox').style.display=v==='manual'?'block':'none';render()});
@@ -219,12 +227,14 @@ function setSeg(id,v){document.querySelectorAll('#'+id+' button').forEach(b=>b.c
 
 function solve(){
   const D=calcD();
+  // N 统一表示「总档数」：第 1 档在当前值立即买入，其余 N-1 档向下每跌 p 买一档。
+  // 下跌档数仍按「从当前值跌到历史极值」求解，保证末档≈历史极值。
   if(state.mode==='shares'){
-    const p=0.04,N=Math.max(2,Math.round(Math.log(1-D)/Math.log(1-p)));
-    return {p,N};
+    const p=0.04,down=Math.max(2,Math.round(Math.log(1-D)/Math.log(1-p)));
+    return {p,N:down+1};
   }
   if(state.mode==='step'){
-    const N=10,p=1-Math.pow(1-D,1/N);
+    const N=10,p=1-Math.pow(1-D,1/(N-1));
     return {p,N};
   }
   return {p:state.manualP,N:state.manualN};
@@ -238,12 +248,15 @@ function weights(N){
 }
 function buildPlan(){
   const {p,N}=solve(),w=weights(N),sw=w.reduce((a,b)=>a+b,0);
-  const rows=[];let factor=1;
+  const rows=[];let factor=1,cumAmt=0;
   for(let i=0;i<N;i++){
-    factor*=LOW_IS_CHEAP(state.vtype)?(1-p):(1/(1-p));
-    rows.push({i:i+1,value:state.cur*factor,cum:1-Math.pow(1-p,i+1),w:w[i],amount:state.capital*w[i]/sw});
+    // 第 1 档 factor=1，指标值=当前值；从第 2 档起才按跌幅变化
+    if(i>0) factor*=LOW_IS_CHEAP(state.vtype)?(1-p):(1/(1-p));
+    const amount=state.capital*w[i]/sw;
+    cumAmt+=amount;
+    rows.push({i:i+1,value:state.cur*factor,cum:1-Math.pow(1-p,i),w:w[i],amount,cumAmt});
   }
-  return {p,N,rows};
+  return {p,N,rows,cumAmt};
 }
 function render(){
   const D=calcD();
@@ -251,18 +264,22 @@ function render(){
     const hint=LOW_IS_CHEAP(state.vtype)?'当前值需大于历史最低值':'历史最高值需大于当前值';
     $('#derived').innerHTML='<span style="color:var(--warn)">估值录入无效（'+hint+'），请检查。</span>';
     ['#mN','#mP','#mCover','#mCap'].forEach(k=>$(k).textContent='—');
-    $('#ladder').innerHTML='';$('#planTable').innerHTML='';$('#insight').innerHTML='';$('#ladderSub').textContent='';
+    $('#ladder').innerHTML='';$('#planTable').innerHTML='';$('#insight').innerHTML='';$('#ladderSub').textContent='';$('#curStep').innerHTML='';
     return;
   }
   const formula=state.vtype==='div'?'1 − '+state.cur+' / '+state.ext:'1 − '+state.ext+' / '+state.cur;
   $('#derived').innerHTML='目标跌幅 <b>D = '+formula+' = '+(D*100).toFixed(1)+'%</b><br>即指标从当前值变到历史极值的幅度，也是本策略要覆盖的深度。';
 
   const plan=buildPlan();
+  // 同步「当前已投至」下拉：档数变化时把 curStep 夹在 1..N 内
+  if(state.curStep>plan.N) state.curStep=plan.N;
+  if(state.curStep<1) state.curStep=1;
+  $('#curStep').innerHTML=Array.from({length:plan.N},(_,i)=>`<option value="${i+1}"${i+1===state.curStep?' selected':''}>第 ${i+1} 档</option>`).join('');
   $('#mN').innerHTML=plan.N+' <small>份</small>';
   $('#mP').innerHTML=(plan.p*100).toFixed(1)+'<small>%</small>';
-  $('#mCover').innerHTML=((1-Math.pow(1-plan.p,plan.N))*100).toFixed(1)+'<small>%</small>';
+  $('#mCover').innerHTML=((1-Math.pow(1-plan.p,plan.N-1))*100).toFixed(1)+'<small>%</small>';
   $('#mCap').innerHTML=(state.capital/10000).toFixed(1)+'<small>万</small>';
-  $('#ladderSub').textContent='每档 '+ (plan.p*100).toFixed(1)+'%，共 '+plan.N+' 档，覆盖 '+((1-Math.pow(1-plan.p,plan.N))*100).toFixed(1)+'%，末档指标值 '+fmtVal(plan.rows[plan.rows.length-1].value);
+  $('#ladderSub').textContent='第1档按当前值 '+fmtVal(plan.rows[0].value)+' 立即买入，之后每跌 '+(plan.p*100).toFixed(1)+'%，共 '+plan.N+' 档，覆盖 '+((1-Math.pow(1-plan.p,plan.N-1))*100).toFixed(1)+'%，末档指标值 '+fmtVal(plan.rows[plan.rows.length-1].value);
 
   drawLadder(plan);drawTable(plan);
 
@@ -283,19 +300,21 @@ function drawLadder(plan){
   }
   rows.forEach((r,i)=>{
     const h=r.amount/maxAmt*plotH,x=L+i*bw+bw*0.18,w=bw*0.64,y=yBot-h;
-    g+=`<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="4" fill="var(--accent)" opacity="0.85"/>`;
+    const isCur=r.i===state.curStep;
+    g+=`<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="4" fill="${isCur?'var(--up)':'var(--accent)'}" opacity="${isCur?'0.95':'0.85'}"/>`;
     g+=`<text x="${(x+w/2).toFixed(1)}" y="${(y-6).toFixed(1)}" text-anchor="middle" font-size="10" fill="var(--sub)">${(r.amount/1000).toFixed(1)}k</text>`;
-    g+=`<text x="${(x+w/2).toFixed(1)}" y="${yBot+16}" text-anchor="middle" font-size="11" fill="var(--ink)">${r.i}</text>`;
+    g+=`<text x="${(x+w/2).toFixed(1)}" y="${yBot+16}" text-anchor="middle" font-size="11" font-weight="${isCur?'600':'400'}" fill="${isCur?'var(--up)':'var(--ink)'}">${isCur?'当前'+r.i:r.i}</text>`;
     g+=`<text x="${(x+w/2).toFixed(1)}" y="${yBot+30}" text-anchor="middle" font-size="9" fill="var(--up)">${fmtVal(r.value)}</text>`;
   });
   g+=`<text x="${L-6}" y="${yTop+4}" text-anchor="end" font-size="10" fill="var(--sub)">金额</text>`;
-  g+=`<text x="${W-R}" y="${H-4}" text-anchor="end" font-size="10" fill="var(--sub)">档位 / 指标值</text>`;
   svg.innerHTML=g;
 }
 function drawTable(plan){
   let h='';
   plan.rows.forEach(r=>{
-    h+=`<tr><td>第 ${r.i} 档</td><td>${(r.cum*100).toFixed(1)}%</td><td>${fmtVal(r.value)}</td><td>${r.w}</td><td>${Math.round(r.amount).toLocaleString()}</td></tr>`;
+    const cur=r.i===state.curStep?' <span style="color:var(--accent)">当前</span>':'';
+    const bg=r.i===state.curStep?' style="background:var(--accent-soft)"':'';
+    h+=`<tr${bg}><td>第 ${r.i} 档${cur}</td><td>${(r.cum*100).toFixed(1)}%</td><td>${fmtVal(r.value)}</td><td>${r.w}</td><td>${Math.round(r.amount).toLocaleString()}</td><td><b>${Math.round(r.cumAmt).toLocaleString()}</b></td></tr>`;
   });
   $('#planTable').innerHTML=h;
 }
@@ -314,16 +333,20 @@ function saveStrategy(){
   const plan=buildPlan();
   const item={
     id:Date.now(),name:(state.name||'未命名指数').trim(),vtype:state.vtype,
-    cur:state.cur,ext:state.ext,D:D,N:plan.N,p:plan.p,weight:state.weight,capital:state.capital,
-    rows:plan.rows.map(r=>({i:r.i,value:r.value,cum:r.cum,w:r.w,amount:r.amount})),
+    cur:state.cur,ext:state.ext,D:D,N:plan.N,p:plan.p,weight:state.weight,capital:state.capital,curStep:state.curStep,
+    rows:plan.rows.map(r=>({i:r.i,value:r.value,cum:r.cum,w:r.w,amount:r.amount,cumAmt:r.cumAmt})),
     savedAt:new Date().toISOString()
   };
   const arr=loadStore();arr.unshift(item);
   if(saveStore(arr))renderSaved();
 }
 function detailTable(it){
-  let h='<table><thead><tr><th>档位</th><th>累计跌幅</th><th>指标值</th><th>权重</th><th>投入金额</th></tr></thead><tbody>';
-  it.rows.forEach(r=>{h+=`<tr><td>第 ${r.i} 档</td><td>${(r.cum*100).toFixed(1)}%</td><td>${fmtVal(r.value,it.vtype)}</td><td>${r.w}</td><td>${Math.round(r.amount).toLocaleString()}</td></tr>`});
+  let h='<table><thead><tr><th>档位</th><th>累计跌幅</th><th>指标值</th><th>权重</th><th>投入金额</th><th>合计投入</th></tr></thead><tbody>';
+  it.rows.forEach(r=>{
+    const cs=it.curStep||1;
+    const cur=r.i===cs?' <span style="color:var(--accent)">当前</span>':'';
+    const bg=r.i===cs?' style="background:var(--accent-soft)"':'';
+    h+=`<tr${bg}><td>第 ${r.i} 档${cur}</td><td>${(r.cum*100).toFixed(1)}%</td><td>${fmtVal(r.value,it.vtype)}</td><td>${r.w}</td><td>${Math.round(r.amount).toLocaleString()}</td><td><b>${Math.round(r.cumAmt).toLocaleString()}</b></td></tr>`});
   return h+'</tbody></table>';
 }
 function renderSaved(){
@@ -357,7 +380,7 @@ function bindSaved(){
     }else if(act==='load'){
       state.name=it.name;state.vtype=it.vtype;state.cur=it.cur;state.ext=it.ext;
       state.mode='manual';state.manualN=it.N;state.manualP=it.p;
-      state.weight=it.weight;state.capital=it.capital;
+      state.weight=it.weight;state.capital=it.capital;state.curStep=it.curStep||1;
       $('#indexName').value=state.name;$('#vtype').value=state.vtype;
       $('#cur').value=state.cur;$('#ext').value=state.ext;$('#capital').value=state.capital;
       $('#extLabel').textContent=LOW_IS_CHEAP(state.vtype)?'历史最低值':'历史最高值';
