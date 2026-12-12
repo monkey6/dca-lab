@@ -1,0 +1,6 @@
+# 统一换行符，避免 shell 脚本在 Windows 检出后被转成 CRLF 而无法执行
+* text=auto
+*.sh text eol=lf
+Dockerfile text eol=lf
+.dockerignore text eol=lf
+*.yml text eol=lf
