@@ -10,9 +10,10 @@
 
 | 文件 | 作用 |
 |---|---|
-| `index.html` | 应用本体（单文件前端，含云同步界面） |
-| `server.js` | 零依赖后端：静态托管 + 策略同步 API |
+| `index.html` | 应用本体（单文件前端，含登录与同步界面） |
+| `server.js` | 零依赖后端：静态托管 + 账号与策略 API |
 | `Dockerfile` | 基于 node:22-alpine 构建镜像 |
+| `docker-compose.yml` | **服务器部署用**：一条命令启动/更新容器，数据目录映射 |
 | `.dockerignore` | 构建时排除无关文件 |
 | `.github/workflows/docker-publish.yml` | GitHub Actions 自动构建推送到 GHCR（核心） |
 | `build-and-push.sh` | 本地手动构建推送脚本（备用，需本地 Docker） |
@@ -81,28 +82,41 @@ GHCR 包**默认继承仓库可见性**，但首次常需手动确认：
 - 仓库是 Public → 设为 **Public**（这样服务器 `docker pull` 免登录）
 - 仓库是 Private → 保持 **Inherit/Private**（服务器需配 PAT，见文末）
 
-### 第 6 步：服务器部署（注意数据卷！）
+### 第 6 步：服务器部署（用 docker compose）
 
-SSH 到你的服务器（需已装 Docker）：
+SSH 到你的服务器（需已装 Docker），把本目录的 `docker-compose.yml` 放到服务器任意目录，例如 `/opt/dca-lab/`：
 
 ```bash
-# 创建一个数据卷用于持久化策略数据（首次部署执行一次即可）
-docker volume create dca-data
+mkdir -p /opt/dca-lab
+cd /opt/dca-lab
+# 把 docker-compose.yml 传上来（scp / 直接粘贴内容均可）
 
-docker pull ghcr.io/你的用户名/dca-lab:latest
-
-docker run -d --name dca-lab \
-  -p 8080:80 \
-  -v dca-data:/app/data \
-  --restart unless-stopped \
-  ghcr.io/你的用户名/dca-lab:latest
+# 一条命令启动：自动拉取镜像并创建容器
+docker compose up -d
 ```
 
 浏览器打开 `http://服务器IP:8080` 即可使用。
 
-> **`-v dca-data:/app/data` 千万不要省**：策略数据保存在这里。省略的话容器一删除/重建，云端策略就全丢了。
+compose 文件里已经配好了：镜像地址、端口 `8080:80`、数据目录映射 `./data:/app/data`、开机自启。**数据写在同目录的 `./data/` 下**，容器删除/重建都不丢。
 
-> 镜像名里的用户名/仓库名必须是**小写**（workflow 已自动把大写归一化），拉取时也用小写。
+常用命令：
+
+```bash
+docker compose up -d        # 启动 / 重建（改完 compose 后）
+docker compose pull         # 拉取最新镜像
+docker compose ps           # 看容器状态
+docker compose logs -f      # 实时日志
+docker compose down         # 停止并移除容器（data 目录数据保留）
+```
+
+> **`./data` 目录千万不要删**：策略账号和数据都在这里。删了等于清空云端数据。
+
+> 想改端口或数据目录，不用改文件，用环境变量覆盖即可：
+> ```bash
+> DCA_PORT=9090 DCA_DATA_DIR=/opt/dca-lab/mydata docker compose up -d
+> ```
+
+> 镜像名里的用户名/仓库名必须是**小写**（workflow 已自动把大写归一化）。当前 compose 默认写的是 `ghcr.io/monkey6/dca-lab:latest`，换成你自己的仓库名即可。
 
 ---
 
@@ -130,27 +144,27 @@ git push
 等 Actions 跑完，服务器上：
 
 ```bash
-docker pull ghcr.io/你的用户名/dca-lab:latest
-docker rm -f dca-lab
-docker run -d --name dca-lab \
-  -p 8080:80 \
-  -v dca-data:/app/data \
-  --restart unless-stopped \
-  ghcr.io/你的用户名/dca-lab:latest
+cd /opt/dca-lab
+docker compose pull          # 拉取最新镜像
+docker compose up -d         # 用新镜像重建容器（数据不丢）
 ```
 
-因为用了同一个数据卷 `dca-data`，重建容器后云端策略**原封不动**。
+因为数据映射在同一个 `./data` 目录，重建容器后云端策略**原封不动**。
 
 ### 备份云端数据
 
+因为是目录映射，直接打包 `./data` 目录即可：
+
 ```bash
-# 把数据卷里的策略文件拷出来备份
-docker cp dca-lab:/app/data/strategies.json ./strategies-backup.json
+cd /opt/dca-lab
+tar czf dca-backup-$(date +%F).tar.gz ./data
 ```
+
+里面包含 `users.json`（账号哈希）和 `strategies.json`（策略快照）。恢复时解压回 `./data` 再 `docker compose up -d` 即可。
 
 ### 想用 80 端口 / 配域名
 
-把 `-p 8080:80` 改成 `-p 80:80`，前面挂 Nginx 反代并配域名、上 HTTPS 更稳妥。容器内部固定监听 80。
+用环境变量覆盖即可：`DCA_PORT=80 docker compose up -d`。容器内部固定监听 80，前面挂 Nginx 反代并配域名、上 HTTPS 更稳妥。
 
 ### 私有仓库：服务器拉取需登录
 
@@ -197,7 +211,9 @@ docker pull ghcr.io/你的用户名/dca-lab:latest
 
 ```bash
 docker build -t dca-lab:test .
-docker volume create dca-data-test
-docker run -d --name dca-test -p 8080:80 -v dca-data-test:/app/data dca-lab:test
+DCA_IMAGE=dca-lab:test DCA_PORT=8080 docker compose up -d
 curl http://127.0.0.1:8080/api/health   # 应返回 {"ok":true}
+docker compose down
 ```
+
+本地验证完想切回线上镜像，去掉 `DCA_IMAGE` 环境变量再 `docker compose up -d` 即可。

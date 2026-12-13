@@ -428,9 +428,11 @@ async function clearAll(){
   await pushStrategies('已清空全部策略');
 }
 function detailTable(it){
-  let h='<table><thead><tr><th>档位</th><th>累计跌幅</th><th>指标值</th><th>权重</th><th>投入金额</th><th>合计投入</th></tr></thead><tbody>';
+  const cs=it.curStep||1;
+  const opts=Array.from({length:it.rows.length},(_,i)=>`<option value="${i+1}"${i+1===cs?' selected':''}>第 ${i+1} 档</option>`).join('');
+  let h=`<div class="curbar" style="margin:2px 0 10px">当前已投至 <select class="stepSel" data-id="${it.id}">${opts}</select> 档 <span style="font-size:11px">（改动后自动保存到服务器）</span></div>`;
+  h+='<table><thead><tr><th>档位</th><th>累计跌幅</th><th>指标值</th><th>权重</th><th>投入金额</th><th>合计投入</th></tr></thead><tbody>';
   it.rows.forEach(r=>{
-    const cs=it.curStep||1;
     const cur=r.i===cs?' <span style="color:var(--accent)">当前</span>':'';
     const bg=r.i===cs?' style="background:var(--accent-soft)"':'';
     h+=`<tr${bg}><td>第 ${r.i} 档${cur}</td><td>${(r.cum*100).toFixed(1)}%</td><td>${fmtVal(r.value,it.vtype)}</td><td>${r.w}</td><td>${num(r.amount)}</td><td><b>${num(r.cumAmt)}</b></td></tr>`});
@@ -449,7 +451,7 @@ function renderSaved(){
           <button class="mini danger" data-act="del">删除</button>
         </div>
       </div>
-      <div class="saved-meta">D ${((it.D||0)*100).toFixed(1)}% · ${it.N||'—'}份 · 每档${((it.p||0)*100).toFixed(1)}% · 资金${num(it.capital)} · ${fmtTime(it.savedAt)}</div>
+      <div class="saved-meta">D ${((it.D||0)*100).toFixed(1)}% · ${it.N||'—'}份 · 每档${((it.p||0)*100).toFixed(1)}% · 资金${num(it.capital)} · 当前第<b style="color:var(--accent)">${it.curStep||1}</b>档 · ${fmtTime(it.savedAt)}</div>
       <div class="saved-detail" style="display:none">${detailTable(it)}</div>
     </div>`).join('');
 }
@@ -481,6 +483,19 @@ function bindSaved(){
       setSeg('mode','manual');setSeg('weight',state.weight);
       render();window.scrollTo({top:0,behavior:'smooth'});
     }
+  };
+  // 已保存策略里直接改「当前档位」：局部更新，保持展开状态，并同步服务器
+  $('#savedList').onchange=e=>{
+    const sel=e.target.closest('select.stepSel');if(!sel)return;
+    const item=sel.closest('.saved-item'),id=+item.dataset.id;
+    const it=savedStrategies.find(x=>x.id===id);if(!it)return;
+    it.curStep=+sel.value;
+    // 局部重绘该条：meta 行 + 详情表（保持详情展开、查看按钮文字不变）
+    const meta=item.querySelector('.saved-meta');
+    if(meta) meta.innerHTML=meta.innerHTML.replace(/当前第<b[^>]*>\d+<\/b>档/,'当前第<b style="color:var(--accent)">'+it.curStep+'</b>档');
+    const d=item.querySelector('.saved-detail');
+    if(d && d.style.display!=='none') d.innerHTML=detailTable(it);
+    pushStrategies('已将「'+it.name+'」当前档位改为第 '+it.curStep+' 档');
   };
 }
 // ===== 账号认证 =====
