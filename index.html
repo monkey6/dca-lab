@@ -292,16 +292,32 @@ function bindSeg(id,cb){
 }
 function setSeg(id,v){document.querySelectorAll('#'+id+' button').forEach(b=>b.classList.toggle('on',b.dataset.v===v))}
 
+// 末档从上方贴近历史极值：末档指标值严格 > 历史极值，且尽量接近。
+// END_GAP 为最小绝对余量（0.01），保证两位小数显示时末档也严格大于历史极值。
+const END_GAP=0.01;
 function solve(){
   const D=calcD();
-  // N 统一表示「总档数」：第 1 档在当前值立即买入，其余 N-1 档向下每跌 p 买一档。
-  // 下跌档数仍按「从当前值跌到历史极值」求解，保证末档≈历史极值。
+  // N 统一表示「总档数」：第 1 档在当前值立即买入，其余 down=N-1 档按每档步长变化。
+  // endFactor = 末档指标值 / 当前值，对应目标末档值 = 历史极值 + 0.01（不高于当前值）。
+  const target=LOW_IS_CHEAP(state.vtype)?Math.min(state.ext+END_GAP,state.cur):(state.ext+END_GAP);
+  const endFactor=target/state.cur;
   if(state.mode==='shares'){
-    const p=0.04,down=Math.max(2,Math.round(Math.log(1-D)/Math.log(1-p)));
+    let p=0.04;
+    const g=LOW_IS_CHEAP(state.vtype)?(1-p):(1/(1-p));
+    const k=Math.log(endFactor)/Math.log(g);
+    // 越低越买：g<1，需 down < k → 最大整数为 ceil(k)-1
+    // 股息率：  g>1，需 down > k → 最小整数为 floor(k)+1
+    let down=LOW_IS_CHEAP(state.vtype)?Math.ceil(k)-1:Math.floor(k)+1;
+    if(down<1){
+      // 历史极值离当前值不足一个 4% 步长：缩小步长，使仍有下跌档且不跌破极值
+      p=LOW_IS_CHEAP(state.vtype)?(1-endFactor):(1-1/endFactor);
+      down=1;
+    }
     return {p,N:down+1};
   }
   if(state.mode==='step'){
-    const N=10,p=1-Math.pow(1-D,1/(N-1));
+    const N=10,g=Math.pow(endFactor,1/(N-1));
+    const p=LOW_IS_CHEAP(state.vtype)?(1-g):(1-1/g);
     return {p,N};
   }
   return {p:state.manualP,N:state.manualN};
@@ -335,7 +351,7 @@ function render(){
     return;
   }
   const formula=state.vtype==='div'?'1 − '+state.cur+' / '+state.ext:'1 − '+state.ext+' / '+state.cur;
-  $('#derived').innerHTML='目标跌幅 <b>D = '+formula+' = '+(D*100).toFixed(1)+'%</b><br>即指标从当前值变到历史极值的幅度，也是本策略要覆盖的深度。';
+  $('#derived').innerHTML='目标跌幅 <b>D = '+formula+' = '+(D*100).toFixed(1)+'%</b><br>即指标从当前值变到历史极值的幅度。末档将从<b>上方</b>贴近历史极值，不跌破。';
 
   const plan=buildPlan();
   // 同步「当前已投至」下拉：档数变化时把 curStep 夹在 1..N 内
@@ -346,14 +362,18 @@ function render(){
   $('#mP').innerHTML=(plan.p*100).toFixed(1)+'<small>%</small>';
   $('#mCover').innerHTML=((1-Math.pow(1-plan.p,plan.N-1))*100).toFixed(1)+'<small>%</small>';
   $('#mCap').innerHTML=(state.capital/10000).toFixed(1)+'<small>万</small>';
-  $('#ladderSub').textContent='第1档按当前值 '+fmtVal(plan.rows[0].value)+' 立即买入，之后每跌 '+(plan.p*100).toFixed(1)+'%，共 '+plan.N+' 档，覆盖 '+((1-Math.pow(1-plan.p,plan.N-1))*100).toFixed(1)+'%，末档指标值 '+fmtVal(plan.rows[plan.rows.length-1].value);
+  $('#ladderSub').textContent='第1档按当前值 '+fmtVal(plan.rows[0].value)+' 立即买入，之后每档变动 '+(plan.p*100).toFixed(1)+'%，共 '+plan.N+' 档，末档指标值 '+fmtVal(plan.rows[plan.rows.length-1].value)+'（历史极值 '+fmtVal(state.ext)+'）';
 
   drawLadder(plan);drawTable(plan);
 
   const last=plan.rows[plan.rows.length-1].value,target=state.ext;
-  const diff=Math.abs(last-target)/target;
-  let msg='末档指标值 <b>'+fmtVal(last)+'</b>，历史极值 <b>'+fmtVal(target)+'</b>，偏差 '+(diff*100).toFixed(1)+'%。';
-  msg+=diff<0.03?' 计划刚好覆盖到历史极值附近，参数合理。':' 偏差较大，可切换优化路径或手动微调份数/步长，使末档贴近历史极值。';
+  const gap=(last-target)/target;
+  let msg;
+  if(gap>=0){
+    msg='末档指标值 <b>'+fmtVal(last)+'</b>，略高于历史极值 <b>'+fmtVal(target)+'</b>（高出 '+(gap*100).toFixed(1)+'%），即从上方最接近历史极值，未跌破。';
+  }else{
+    msg='末档指标值 <b>'+fmtVal(last)+'</b>，已低于历史极值 <b>'+fmtVal(target)+'</b>（低 '+(-gap*100).toFixed(1)+'%）。这是手动参数导致的，请减小份数 N 或每档步长 p，使末档停在历史极值上方。';
+  }
   $('#insight').innerHTML='<div class="note">'+msg+'</div>';
 }
 function drawLadder(plan){
