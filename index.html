@@ -87,6 +87,39 @@ th:first-child,td:first-child{text-align:left}
 .auth-msg.err{color:var(--up)}
 .auth-msg.ok{color:var(--down)}
 #appView{display:none}
+/* 定卖 */
+.sell-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:10px 0}
+@media(max-width:700px){.sell-grid{grid-template-columns:repeat(2,1fr)}}
+.sell-m{background:#f8f9fc;border-radius:8px;padding:10px 12px}
+.sell-m .k{font-size:11px;color:var(--sub)}
+.sell-m .v{font-size:18px;font-weight:600;margin-top:2px}
+.sell-bar{height:8px;border-radius:4px;background:#eef0f5;overflow:hidden;margin:10px 0}
+.sell-bar i{display:block;height:100%;background:var(--warn);border-radius:4px}
+.sell-dates{font-size:12px;color:var(--sub);line-height:1.8}
+.sell-dates b{color:var(--ink)}
+.sell-dates .late{color:var(--up)}
+.sell-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.sell-btn{padding:8px 14px;border:1px solid var(--accent);background:var(--accent);color:#fff;border-radius:8px;font-size:13px;cursor:pointer;font-family:inherit}
+.sell-btn:disabled{opacity:.5;cursor:not-allowed}
+.sell-btn.ghost{background:#fff;color:var(--sub);border-color:var(--line)}
+.sell-log{margin-top:12px;border-top:1px solid var(--line);padding-top:8px;font-size:12px;color:var(--sub);max-height:180px;overflow:auto}
+.sell-log div{display:flex;justify-content:space-between;padding:3px 0}
+.sell-tip{font-size:12px;color:var(--warn);background:var(--warn-soft);border-radius:8px;padding:8px 10px;margin-top:10px}
+.sell-presets{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.sell-presets button{padding:4px 10px;border:1px solid var(--line);background:#fff;border-radius:6px;font-size:11px;color:var(--sub);cursor:pointer;font-family:inherit}
+.sell-presets button.on{background:var(--warn-soft);color:var(--warn);border-color:var(--warn)}
+.sell-editor{margin-top:10px;border-top:1px solid var(--line);padding-top:10px;background:#fff;border-radius:8px}
+.sell-editor .sell-m{padding:8px 10px}
+.sell-editor .sell-m .v{font-size:15px}
+.sell-editor .sell-btn{padding:6px 11px;font-size:12px}
+.sell-editor input[type=number]{width:88px;padding:5px 8px;font-size:12px}
+.resume-box{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.resume-card{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-top:8px;background:#fcfdff}
+.resume-card.on{border-color:var(--warn);background:var(--warn-soft)}
+.resume-h{font-size:13px;font-weight:600;margin-bottom:5px}
+.sell-history{margin-top:10px;font-size:12px;color:var(--sub)}
+.sell-history summary{cursor:pointer;padding:4px 0}
+.sell-history .sell-log{margin-top:6px}
 </style>
 </head>
 <body>
@@ -167,7 +200,7 @@ th:first-child,td:first-child{text-align:left}
 
     <div class="card">
       <h2><span class="ttl"><span class="dot"></span>3 · 账号与同步</span></h2>
-      <p class="cloud-tip">策略实时保存在<b>服务器</b>（按账号隔离），换设备打开同一网址、登录同一账号即可查看。本机浏览器<b>不保存</b>任何策略数据。</p>
+      <p class="cloud-tip" id="cloudTip">策略实时保存在<b>服务器</b>（按账号隔离），换设备打开同一网址、登录同一账号即可查看。本机浏览器<b>不保存</b>任何策略数据。</p>
       <div class="cloud-status" id="cloudStatus"></div>
       <div class="cloud-foot" id="cloudMeta"></div>
       <button class="btn" id="logoutBtn" style="width:100%;padding:10px;border:1px solid var(--line);background:#fff;border-radius:8px;font-size:13px;cursor:pointer;font-family:inherit;color:var(--sub);margin-top:12px">退出登录</button>
@@ -209,6 +242,11 @@ th:first-child,td:first-child{text-align:left}
     </div>
 
     <div class="card">
+      <h2><span class="ttl"><span class="dot"></span>定卖计划</span><span class="tag">按周定额退出</span></h2>
+      <div id="sellBox"></div>
+    </div>
+
+    <div class="card">
       <h2><span class="ttl"><span class="dot"></span>已保存策略</span><button class="mini" id="clearBtn">清空全部</button></h2>
       <div id="savedList"></div>
     </div>
@@ -222,9 +260,15 @@ th:first-child,td:first-child{text-align:left}
 </div>
 
 <script>
-// 策略只存在服务端；内存镜像用于渲染，不写浏览器本地存储
+// 线上（有后端）：策略只存服务端，不写浏览器本地；本地演示（无后端）：仅用 localStorage 便于验证
 let savedStrategies=[];
 let currentUser=null;
+let SERVER_MODE=false;
+let openSellId=null;               // 已保存策略中展开定卖编辑面板的策略 id
+let resumeOpenMain=false;          // 主卡片是否展开「恢复定卖」二选一
+let resumeOpenId=null;             // 已保存策略中展开「恢复定卖」二选一的策略 id
+const openDetailIds=new Set();     // 已保存策略中展开明细的策略 id
+const LOCAL_KEY='dca_local_demo_v1';
 
 // ---- API 助手 ----
 async function api(path,opt){
@@ -247,7 +291,9 @@ const ARTICLE_W={
   10:[0.5,0.5,0.5,1,1,1,1,1,1.5,2]
 };
 const $=s=>document.querySelector(s);
-const state={name:'中证白酒',vtype:'pe',cur:21.07,ext:16.43,mode:'shares',weight:'article',capital:100000,manualN:6,manualP:0.04,curStep:2};
+const DEFAULT_SELL_WEEKS=12;
+const SELL_PRESETS=[4,8,12,16,20,26,52];
+const state={name:'中证白酒',vtype:'pe',cur:21.07,ext:16.43,mode:'shares',weight:'article',capital:100000,manualN:6,manualP:0.04,curStep:2,sellPlan:null,activeStrategyId:null};
 
 function calcD(){
   const cur=state.cur,ext=state.ext;
@@ -287,6 +333,41 @@ function bind(){
   $('#tabLogin').onclick=()=>setAuthMode('login');
   $('#tabRegister').onclick=()=>setAuthMode('register');
   $('#authPass').onkeydown=e=>{if(e.key==='Enter')doAuth()};
+  $('#sellBox').onclick=e=>{
+    const b=e.target.closest('[data-act]');if(!b)return;
+    const a=b.dataset.act;
+    if(a==='start')startSell();
+    else if(a==='once')doSellOnce();
+    else if(a==='applyWeeks')applySellWeeks();
+    else if(a==='pause')pauseSell();
+    else if(a==='openResume'){resumeOpenMain=true;renderSell();}
+    else if(a==='resumeCancel'){resumeOpenMain=false;renderSell();}
+    else if(a==='resumeKeep')resumeKeepMain();
+    else if(a==='resumeRecalc')resumeRecalcMain();
+    else if(a==='resumePreset'||a==='preset'){
+      const inp=a==='resumePreset'?$('#resumeWeeks-main'):$('#sellWeeks');if(!inp)return;
+      inp.value=b.dataset.w;
+      if(a==='preset'){
+        const D=calcD(),row=isNaN(D)?null:buildPlan().rows[state.curStep-1];
+        const pv=$('#sellPreview');if(pv)pv.innerHTML=sellPreviewHtml(row?Math.round(row.cumAmt):0,+b.dataset.w);
+      }
+      b.parentNode.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));
+    }
+    else if(a==='reset'){
+      state.sellPlan=null;resumeOpenMain=false;renderSell();
+      if(state.activeStrategyId)syncSellToStrategy('已重设定卖，策略中的定卖进度已清空');
+      else cloudMsg('已重设定卖，可重新选择周数。');
+    }
+  };
+  $('#sellBox').oninput=e=>{
+    if(e.target.id!=='sellWeeks'||state.sellPlan)return;
+    const w=clampWeeks(e.target.value)||DEFAULT_SELL_WEEKS,D=calcD();
+    const row=isNaN(D)?null:buildPlan().rows[state.curStep-1];
+    const pv=$('#sellPreview');
+    if(pv)pv.innerHTML=sellPreviewHtml(row?Math.round(row.cumAmt):0,w);
+    const box=$('#sellBox'),presets=box&&box.querySelector('.sell-presets');
+    if(presets)presets.querySelectorAll('button').forEach(x=>x.classList.toggle('on',+x.dataset.w===w));
+  };
 }
 function bindSeg(id,cb){
   document.querySelectorAll('#'+id+' button').forEach(b=>b.onclick=()=>{
@@ -379,6 +460,7 @@ function render(){
     msg='末档指标值 <b>'+fmtVal(last)+'</b>，已低于历史极值 <b>'+fmtVal(target)+'</b>（低 '+(-gap*100).toFixed(1)+'%）。这是手动参数导致的，请减小份数 N 或每档步长 p，使末档停在历史极值上方。';
   }
   $('#insight').innerHTML='<div class="note">'+msg+'</div>';
+  renderSell();
 }
 function drawLadder(plan){
   const svg=$('#ladder'),W=620,H=250,L=48,R=16,T=18,B=40;
@@ -410,6 +492,236 @@ function drawTable(plan){
   $('#planTable').innerHTML=h;
 }
 
+// ===== 定卖：按周定额退出 =====
+function todayStr(d){const x=d||new Date(),p=n=>String(n).padStart(2,'0');return x.getFullYear()+'-'+p(x.getMonth()+1)+'-'+p(x.getDate());}
+function parseDay(s){const a=String(s||todayStr()).slice(0,10).split('-').map(Number);return new Date(a[0],(a[1]||1)-1,a[2]||1);}
+function addDays(s,n){const d=parseDay(s);d.setDate(d.getDate()+n);return todayStr(d);}
+function dayDiff(a,b){return Math.round((parseDay(a)-parseDay(b))/86400000);}
+function maxDay(a,b){return dayDiff(a,b)>=0?a:b;}
+function sellCalc(sp){
+  if(!sp||!sp.active)return null;
+  const status=sp.status||'active',paused=status==='paused';
+  const W=Math.max(1,Number(sp.weeks)||1),k=Array.isArray(sp.done)?sp.done.length:0,R=Math.max(0,W-k);
+  const weekly=Math.round(sp.total/W),lastAmt=sp.total-weekly*(W-1);
+  const sold=sp.done.reduce((a,x)=>a+(Number(x.amount)||0),0);
+  const remain=Math.max(0,sp.total-sold);
+  const lastDate=k>0?sp.done[k-1].date:sp.startAt;
+  // 恢复原计划后，以恢复日为排期基准；恢复后再次卖出则改以最新卖出日为准
+  const baseDate=(sp.resumeBase&&(!k||lastDate<=sp.resumeBase))?sp.resumeBase:lastDate;
+  const idealNext=addDays(baseDate,7),today=todayStr();
+  // 下次应卖日不早于今天：漏卖一周，后续所有档期与预估卖完日自动整体顺延
+  const nextDue=maxDay(idealNext,today);
+  const endEst=R>0?addDays(nextDue,(R-1)*7):lastDate;
+  return {W,k,R,weekly,lastAmt,sold,remain,lastDate,idealNext,nextDue,endEst,lateDays:paused?0:Math.max(0,dayDiff(today,idealNext)),done:R===0||status==='done',paused,status};
+}
+function totalSold(sp){
+  if(!sp)return 0;
+  let s=(sp.done||[]).reduce((a,x)=>a+(Number(x.amount)||0),0);
+  (sp.history||[]).forEach(r=>{s+=(r.done||[]).reduce((a,x)=>a+(Number(x.amount)||0),0);});
+  return s;
+}
+function clampWeeks(v){const n=Math.floor(Number(v)||0);return n>0?Math.min(260,n):0;}
+function sellAmt(total,W,idx){
+  const weekly=Math.round(total/W);
+  return idx>=W?total-weekly*(W-1):weekly;
+}
+function sellPresetsHtml(cur,act){
+  return '<div class="sell-presets">'+SELL_PRESETS.map(w=>'<button type="button" data-act="'+act+'" data-w="'+w+'"'+(w===cur?' class="on"':'')+'>'+w+' 周</button>').join('')+'</div>';
+}
+function sellPreviewHtml(total,w){
+  const weekly=Math.round(total/w),lastAmt=total-weekly*(w-1);
+  return '每周卖出 <b>'+num(weekly)+' 元</b>（末周 '+num(lastAmt)+' 元），共 '+w+' 次，今天即第 1 次，预计 <b>'+addDays(todayStr(),(w-1)*7)+'</b> 卖完。';
+}
+// 启动当天即第 1 次卖出，W 周正好卖 W 次：进度从 1/W 开始
+function startSellPlan(sp,weeks){
+  const w=clampWeeks(weeks),today=todayStr();
+  sp.active=true;sp.status='active';sp.weeks=w;sp.startAt=today;
+  sp.pausedAt=null;sp.resumeBase=null;sp.history=[];
+  sp.done=[{date:today,amount:sellAmt(sp.total,w,1)}];
+  return sp;
+}
+// 暂停定卖：冻结进度与已卖记录，允许继续调整档位定投
+function pauseSellPlan(sp){
+  if(!sp)return;
+  sp.status='paused';sp.pausedAt=todayStr();
+}
+// 恢复方式 A：沿用原计划剩余次数与每周金额，从恢复日重新排期
+function resumeSellKeep(sp){
+  if(!sp)return;
+  sp.status='active';sp.resumeBase=todayStr();sp.pausedAt=null;
+}
+// 恢复方式 B：按新档位累计投入扣除历史已卖，归档旧轮并按新周数重新起算
+function resumeSellRecalc(sp,newCum,weeks,curStep){
+  const w=clampWeeks(weeks);if(!w)return '请输入 1–260 之间的周数。';
+  const total=Math.max(1,Math.round((Number(newCum)||0)-totalSold(sp)));
+  const hist=Array.isArray(sp.history)?sp.history.slice():[];
+  hist.push({total:sp.total,weeks:sp.weeks,baseStep:sp.baseStep,startAt:sp.startAt,done:(sp.done||[]).slice(),endedAt:todayStr(),resumeBase:sp.resumeBase||null});
+  sp.history=hist;
+  sp.total=total;sp.weeks=w;sp.baseStep=curStep||sp.baseStep;sp.startAt=todayStr();
+  sp.done=[{date:todayStr(),amount:sellAmt(total,w,1)}];
+  sp.status='active';sp.pausedAt=null;sp.resumeBase=null;
+  return '';
+}
+// 编辑定卖周数：保留已卖日期与次数，按新周数重算每期金额（含末周补差）
+function editSellWeeks(sp,weeks){
+  const w=clampWeeks(weeks);if(!w)return '请输入 1–260 之间的周数。';
+  const k=Array.isArray(sp.done)?sp.done.length:0;
+  if(w<=k)return '周数不能少于已卖次数 '+k+' 次（当前已完成 '+k+' 次）。';
+  sp.weeks=w;
+  sp.done.forEach((x,i)=>{x.amount=sellAmt(sp.total,w,i+1);});
+  return '';
+}
+function recordSellOnce(sp){
+  const c=sellCalc(sp);if(!c||c.done||c.paused)return null;
+  const amt=sellAmt(sp.total,c.W,c.k+1);
+  sp.done.push({date:todayStr(),amount:amt});
+  if(c.k+1>=c.W)sp.status='done';
+  return {n:c.k+1,amt:amt,remain:c.remain-amt};
+}
+function sellLogHtml(sp){
+  let h='';
+  (sp.history||[]).forEach((r,idx)=>{
+    const rs=(r.done||[]).reduce((a,x)=>a+(Number(x.amount)||0),0);
+    h+='<details class="sell-history"><summary>历史轮次 '+(idx+1)+' · 第 '+r.baseStep+' 档 '+num(r.total)+' 元 · 已卖 '+num(rs)+'（'+(r.done||[]).length+'/'+r.weeks+' 周，'+r.startAt+' 起）</summary>'
+      +'<div class="sell-log"><div style="border-bottom:1px solid var(--line);padding-bottom:5px;margin-bottom:4px"><span>卖出记录</span><span>日期 / 金额</span></div>';
+    (r.done||[]).forEach((x,i)=>{h+='<div><span>第 '+(i+1)+' 次</span><span>'+x.date+' · '+num(x.amount)+'</span></div>';});
+    h+='</div></details>';
+  });
+  if(sp.done&&sp.done.length){
+    h+='<div class="sell-log"><div style="border-bottom:1px solid var(--line);padding-bottom:5px;margin-bottom:4px"><span>本轮卖出记录</span><span>日期 / 金额</span></div>';
+    sp.done.forEach((x,i)=>{h+='<div><span>第 '+(i+1)+' 次</span><span>'+x.date+' · '+num(x.amount)+'</span></div>';});
+    h+='</div>';
+  }
+  return h;
+}
+// 恢复定卖的 A/B 二选一面板（主卡片与已保存策略共用）
+function resumeOptionsHtml(sp,newCum,pre,id){
+  const c=sellCalc(sp),sold=totalSold(sp),remainNew=Math.max(1,Math.round((Number(newCum)||0)-sold));
+  const w=DEFAULT_SELL_WEEKS,deepened=newCum>sp.total+1;
+  const idAttr=id!==undefined?' data-id="'+id+'"':'';
+  const pfx=pre==='sell'?'sell':'main';
+  return '<div class="resume-box">'
+    +'<div class="sell-tip" style="margin:0">当前累计投入 <b>'+num(newCum)+'</b> · 累计已卖 <b>'+num(sold)+'</b> · 待卖本金 <b>'+num(remainNew)+'</b>。请选择恢复方式：</div>'
+    +'<div class="resume-card'+(deepened?'':' on')+'">'
+    +'<div class="resume-h">A · 续卖原计划'+(deepened?'':'（推荐）')+'</div>'
+    +'<div class="sell-dates">剩余 <b>'+c.R+' 次</b>，每周仍卖 <b>'+num(c.weekly)+'</b>，从恢复日排下一周，预估卖完日顺延。新投入部分不计入本计划。</div>'
+    +'<div class="sell-actions"><button class="sell-btn ghost" data-act="'+pre+'ResumeKeep"'+idAttr+'>按原计划续卖</button></div></div>'
+    +'<div class="resume-card'+(deepened?' on':'')+'">'
+    +'<div class="resume-h">B · 按新投入重算'+(deepened?'（推荐）':'')+'</div>'
+    +'<div class="sell-dates">以待卖本金 <b>'+num(remainNew)+'</b> 为新总额，选周数等额卖完；旧卖出记录归档到「历史轮次」，本轮从 1/W 起。</div>'
+    +'<div style="display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap">'
+    +'<label style="margin:0;white-space:nowrap">几周卖完</label>'
+    +'<input type="number" id="resumeWeeks-'+pfx+'" value="'+w+'" min="1" max="260" style="width:86px">'
+    +'<button class="sell-btn" data-act="'+pre+'ResumeRecalc"'+idAttr+'>按新投入重算</button></div>'
+    +sellPresetsHtml(w,pre+'ResumePreset')
+    +'</div>'
+    +'<div class="sell-actions"><button class="sell-btn ghost" data-act="'+pre+'ResumeCancel"'+idAttr+'>取消</button></div>'
+    +'</div>';
+}
+function currentCumAmt(){
+  const D=calcD();if(isNaN(D))return state.sellPlan?state.sellPlan.total:0;
+  const row=buildPlan().rows[state.curStep-1]||buildPlan().rows[0];
+  return row?Math.round(row.cumAmt):(state.sellPlan?state.sellPlan.total:0);
+}
+function startSell(){
+  const el=$('#sellWeeks'),w=clampWeeks(el&&el.value);
+  if(!w){cloudMsg('请输入 1–260 之间的周数。','err');return;}
+  const D=calcD();if(isNaN(D))return;
+  const row=buildPlan().rows[state.curStep-1]||buildPlan().rows[0];
+  state.sellPlan=startSellPlan({total:Math.round(row.cumAmt),baseStep:state.curStep},w);
+  resumeOpenMain=false;renderSell();
+  syncSellToStrategy('✓ 定卖已启动（今天已记第 1 次卖出 1/'+w+'）：'+sellPreviewHtml(state.sellPlan.total,w).replace(/<[^>]+>/g,''));
+}
+function doSellOnce(){
+  const sp=state.sellPlan;if(!sp)return;
+  const r=recordSellOnce(sp);if(!r)return;
+  renderSell();
+  syncSellToStrategy('✓ 已记录第 '+r.n+' 次卖出 '+num(r.amt)+' 元，剩余 '+num(r.remain)+' 元，已随策略保存');
+}
+function applySellWeeks(){
+  const sp=state.sellPlan;if(!sp)return;
+  const el=$('#editSellWeeks'),w=clampWeeks(el&&el.value);
+  const err=editSellWeeks(sp,w);
+  if(err){cloudMsg(err,'err');return;}
+  renderSell();
+  syncSellToStrategy('✓ 定卖周数已改为 '+w+' 周，每周金额已重算（已卖日期与次数保留）');
+}
+function pauseSell(){
+  const sp=state.sellPlan;if(!sp)return;
+  const c=sellCalc(sp);if(!c||c.done)return;
+  pauseSellPlan(sp);resumeOpenMain=false;renderSell();
+  syncSellToStrategy('✓ 定卖已暂停于 '+c.k+'/'+c.W+' 周，现在可调整档位继续定投');
+}
+function resumeKeepMain(){
+  const sp=state.sellPlan;if(!sp)return;
+  resumeSellKeep(sp);resumeOpenMain=false;renderSell();
+  const c=sellCalc(sp);
+  syncSellToStrategy('✓ 已按原计划续卖 '+c.k+'/'+c.W+' 周，从恢复日重新排期');
+}
+function resumeRecalcMain(){
+  const sp=state.sellPlan;if(!sp)return;
+  const w=clampWeeks(($('#resumeWeeks-main')||{}).value);
+  const err=resumeSellRecalc(sp,currentCumAmt(),w,state.curStep);
+  if(err){cloudMsg(err,'err');return;}
+  resumeOpenMain=false;renderSell();
+  syncSellToStrategy('✓ 已按新投入重算定卖：本轮待卖 '+num(sp.total)+' 元，'+sp.weeks+' 周，今天记第 1 次');
+}
+function renderSell(){
+  const box=$('#sellBox');if(!box)return;
+  const sp=state.sellPlan;
+  if(!sp){
+    const D=calcD(),row=isNaN(D)?null:buildPlan().rows[state.curStep-1];
+    const total=row?Math.round(row.cumAmt):0;
+    const w=clampWeeks((box.querySelector('#sellWeeks')||{}).value)||DEFAULT_SELL_WEEKS;
+    box.innerHTML='<div class="sell-dates">按当前已投至<b>第 '+state.curStep+' 档</b>，累计投入 <b>'+num(total)+' 元</b>。选择几周卖完，每周卖出金额相同。</div>'
+      +'<div style="display:flex;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap">'
+      +'<label style="margin:0;white-space:nowrap">几周卖完</label>'
+      +'<input type="number" id="sellWeeks" value="'+w+'" min="1" max="260" style="width:110px">'
+      +'<button class="sell-btn" data-act="start">开始定卖</button></div>'
+      +sellPresetsHtml(w,'preset')
+      +'<div class="sell-dates" id="sellPreview" style="margin-top:8px">'+sellPreviewHtml(total,w)+'</div>';
+    return;
+  }
+  const c=sellCalc(sp);if(!c)return;
+  if(c.paused){
+    let h='<div class="sell-tip" style="margin:0 0 10px">定卖已于 <b>'+(sp.pausedAt||'')+'</b> 暂停，进度冻结：已卖 <b>'+c.k+'/'+c.W+' 周</b>（本轮 '+num(c.sold)+' 元），本轮剩余 <b>'+num(c.remain)+' 元</b>。现在可调整「当前已投至」档位继续定投，估值回升后再恢复定卖。</div>'
+      +'<div class="sell-grid">'
+      +'<div class="sell-m"><div class="k">本轮待卖总额（第 '+sp.baseStep+' 档）</div><div class="v">'+num(sp.total)+'</div></div>'
+      +'<div class="sell-m"><div class="k">累计已卖（含往轮）</div><div class="v">'+num(totalSold(sp))+'</div></div>'
+      +'<div class="sell-m"><div class="k">已完成</div><div class="v">'+c.k+' / '+c.W+' 周</div></div>'
+      +'<div class="sell-m"><div class="k">本轮剩余</div><div class="v">'+num(c.remain)+'</div></div>'
+      +'</div>'
+      +'<div class="sell-actions"><button class="sell-btn" data-act="openResume">恢复定卖</button>'
+      +'<button class="sell-btn ghost" data-act="reset">重设定卖</button></div>';
+    if(resumeOpenMain)h+=resumeOptionsHtml(sp,currentCumAmt(),'',undefined);
+    box.innerHTML=h+sellLogHtml(sp);
+    return;
+  }
+  const pct=c.W?Math.round(c.k/c.W*100):0;
+  let h='<div class="sell-grid">'
+    +'<div class="sell-m"><div class="k">'+(sp.history&&sp.history.length?'本轮待卖本金':'累计投入（第 '+sp.baseStep+' 档）')+'</div><div class="v">'+num(sp.total)+'</div></div>'
+    +'<div class="sell-m"><div class="k">每周卖出</div><div class="v">'+num(c.weekly)+'</div></div>'
+    +'<div class="sell-m"><div class="k">已完成</div><div class="v">'+c.k+' / '+c.W+' 周</div></div>'
+    +'<div class="sell-m"><div class="k">剩余金额</div><div class="v">'+num(c.remain)+'</div></div>'
+    +'</div>'
+    +'<div class="sell-bar"><i style="width:'+pct+'%"></i></div>'
+    +'<div class="sell-dates">开始 <b>'+sp.startAt+'</b> · 下次应卖 <b>'+c.nextDue+'</b> · 预估卖完 <b>'+c.endEst+'</b>'
+    +(c.lateDays>0&&!c.done?' <span class="late">（已过应卖日 '+c.lateDays+' 天，预估时间已顺延）</span>':'')+'</div>'
+    +'<div class="sell-actions" style="align-items:center">'
+    +'<label style="margin:0;white-space:nowrap">定卖周数</label>'
+    +'<input type="number" id="editSellWeeks" value="'+c.W+'" min="1" max="260" style="width:86px">'
+    +'<button class="sell-btn ghost" data-act="applyWeeks">应用周数</button>'
+    +(!c.done?'<button class="sell-btn" data-act="once">本次已卖 · 记一次</button>':'<button class="sell-btn" disabled>已全部卖完</button>')
+    +(!c.done?'<button class="sell-btn ghost" data-act="pause">暂停定卖 · 继续定投</button>':'')
+    +'<button class="sell-btn ghost" data-act="reset">重设定卖</button></div>'
+    +'<div class="sell-dates" style="font-size:11px">改周数后按新周数重算每期金额，已卖日期与次数保留；重设定卖则按当前档位重新开始。'
+    +(sp.history&&sp.history.length?' 累计已卖（含往轮）<b>'+num(totalSold(sp))+'</b> 元。':'')+'</div>';
+  if(state.curStep!==sp.baseStep){
+    h+='<div class="sell-tip">买入档位已从第 '+sp.baseStep+' 档变为第 '+state.curStep+' 档；当前定卖仍按原累计投入 '+num(sp.total)+' 元执行，如需继续定投请先点「暂停定卖」，估值回升后再选择续卖或按新投入重算。</div>';
+  }
+  box.innerHTML=h+sellLogHtml(sp);
+}
+
 function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function num(v){const n=Number(v);return isFinite(n)?Math.round(n).toLocaleString():'—'}
 function fmtTime(iso){
@@ -419,6 +731,15 @@ function fmtTime(iso){
   return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes());
 }
 async function pushStrategies(msg){
+  // 本地演示模式：策略只存本机浏览器，便于离线验证；线上模式绝不写 localStorage
+  if(!SERVER_MODE){
+    try{
+      localStorage.setItem(LOCAL_KEY,JSON.stringify(savedStrategies));
+      cloudMsg('✓ '+msg+' · 已保存到本机浏览器（本地演示）','ok');
+      $('#cloudMeta').textContent='本地演示模式 · 策略仅保存在本机浏览器，供验证用';
+    }catch(e){cloudMsg('本地保存失败：'+e.message,'err');}
+    return;
+  }
   // 把内存中的策略整份保存到服务端
   cloudMsg('正在保存…','busy');
   try{
@@ -431,16 +752,35 @@ async function pushStrategies(msg){
     try{const j=await api('/api/strategies');savedStrategies=j.strategies||[];renderSaved();}catch(e2){}
   }
 }
-async function saveStrategy(){
-  const D=calcD();if(isNaN(D))return;
+function makeStrategyItem(){
+  const D=calcD();if(isNaN(D))return null;
   const plan=buildPlan();
-  const item={
+  return {
     id:Date.now(),name:(state.name||'未命名指数').trim(),vtype:state.vtype,
     cur:state.cur,ext:state.ext,D:D,N:plan.N,p:plan.p,weight:state.weight,capital:state.capital,curStep:state.curStep,
+    sellPlan:state.sellPlan?JSON.parse(JSON.stringify(state.sellPlan)):null,
     rows:plan.rows.map(r=>({i:r.i,value:r.value,cum:r.cum,w:r.w,amount:r.amount,cumAmt:r.cumAmt})),
     savedAt:new Date().toISOString()
   };
+}
+// 定卖变动时自动同步到绑定的策略；若尚未保存过当前策略，则自动保存一条，保证下次能接着记
+async function syncSellToStrategy(msg){
+  let it=savedStrategies.find(x=>x.id===state.activeStrategyId);
+  if(!it){
+    it=makeStrategyItem();if(!it)return;
+    savedStrategies.unshift(it);
+    state.activeStrategyId=it.id;
+  }else{
+    it.sellPlan=state.sellPlan?JSON.parse(JSON.stringify(state.sellPlan)):null;
+    it.curStep=state.curStep;
+  }
+  renderSaved();
+  await pushStrategies(msg+' · 「'+it.name+'」');
+}
+async function saveStrategy(){
+  const item=makeStrategyItem();if(!item)return;
   savedStrategies.unshift(item);
+  state.activeStrategyId=item.id;
   renderSaved();
   await pushStrategies('已保存「'+item.name+'」');
 }
@@ -448,36 +788,107 @@ async function clearAll(){
   if(!savedStrategies.length){cloudMsg('当前没有策略。');return;}
   if(!confirm('确定清空全部已保存策略？此操作不可恢复。'))return;
   savedStrategies=[];
-  renderSaved();
+  state.activeStrategyId=null;state.sellPlan=null;
+  openSellId=null;resumeOpenMain=false;resumeOpenId=null;openDetailIds.clear();
+  renderSell();renderSaved();
   await pushStrategies('已清空全部策略');
 }
 function detailTable(it){
   const cs=it.curStep||1;
   const opts=Array.from({length:it.rows.length},(_,i)=>`<option value="${i+1}"${i+1===cs?' selected':''}>第 ${i+1} 档</option>`).join('');
-  let h=`<div class="curbar" style="margin:2px 0 10px">当前已投至 <select class="stepSel" data-id="${it.id}">${opts}</select> 档 <span style="font-size:11px">（改动后自动保存到服务器）</span></div>`;
+  let h=`<div class="curbar" style="margin:2px 0 10px">当前已投至 <select class="stepSel" data-id="${it.id}">${opts}</select> 档 <span style="font-size:11px">（改动后自动保存）</span></div>`;
   h+='<table><thead><tr><th>档位</th><th>累计跌幅</th><th>指标值</th><th>权重</th><th>投入金额</th><th>合计投入</th></tr></thead><tbody>';
   it.rows.forEach(r=>{
     const cur=r.i===cs?' <span style="color:var(--accent)">当前</span>':'';
     const bg=r.i===cs?' style="background:var(--accent-soft)"':'';
     h+=`<tr${bg}><td>第 ${r.i} 档${cur}</td><td>${(r.cum*100).toFixed(1)}%</td><td>${fmtVal(r.value,it.vtype)}</td><td>${r.w}</td><td>${num(r.amount)}</td><td><b>${num(r.cumAmt)}</b></td></tr>`});
-  return h+'</tbody></table>';
+  h+='</tbody></table>';
+  const sc=it.sellPlan?sellCalc(it.sellPlan):null;
+  if(sc){
+    h+='<div class="sell-tip" style="margin:10px 0 0">'+(sc.paused?'定卖已暂停':'定卖')+'：第 '+it.sellPlan.baseStep+' 档投入 '+num(it.sellPlan.total)+' · '+sc.k+'/'+sc.W+' 周 · 剩余 '+num(sc.remain)+(sc.paused?'（暂停于 '+(it.sellPlan.pausedAt||'')+'）':' · 预估卖完 '+sc.endEst+(sc.lateDays>0&&!sc.done?'（已顺延）':''))+'</div>';
+    h+='<div class="sell-actions" style="margin-top:8px">'+(sc.paused?'<span class="foot" style="margin:0">暂停中，可点「定卖」按钮恢复</span>':sc.done?'<span class="foot" style="margin:0">已卖完</span>':'<button class="mini" data-act="sellOnce" data-id="'+it.id+'">本次已卖 · 记一次</button>')+'</div>';
+  }
+  return h;
+}
+// 已保存策略的定卖编辑面板（点「定卖」按钮展开）
+function savedSellEditorHtml(it){
+  const sp=it.sellPlan,id=it.id,cs=it.curStep||1;
+  if(!sp||!sp.active){
+    const row=(it.rows||[])[cs-1]||(it.rows||[])[0];
+    const total=row?Math.round(row.cumAmt):0,w=DEFAULT_SELL_WEEKS;
+    return '<div class="sell-dates">尚未启动定卖。按当前第 <b>'+cs+' 档</b>，累计投入 <b>'+num(total)+' 元</b>，选择几周卖完（默认 '+w+' 周）：</div>'
+      +'<div style="display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap">'
+      +'<label style="margin:0;white-space:nowrap">几周卖完</label>'
+      +'<input type="number" id="sellWeeks-'+id+'" value="'+w+'" min="1" max="260" style="width:86px">'
+      +'<button class="sell-btn" data-act="sellStart" data-id="'+id+'">开始定卖</button></div>'
+      +sellPresetsHtml(w,'sellPreset')
+      +'<div class="sell-dates" id="sellPreview-'+id+'" style="margin-top:8px">'+sellPreviewHtml(total,w)+'</div>';
+  }
+  const c=sellCalc(sp);if(!c)return '';
+  const pct=c.W?Math.round(c.k/c.W*100):0;
+  const row=(it.rows||[])[cs-1]||(it.rows||[])[0];
+  const newCum=row?Math.round(row.cumAmt):0;
+  if(c.paused){
+    let h='<div class="sell-tip" style="margin:0 0 10px">定卖已于 <b>'+(sp.pausedAt||'')+'</b> 暂停，进度冻结：已卖 <b>'+c.k+'/'+c.W+' 周</b>，本轮剩余 <b>'+num(c.remain)+' 元</b>。此时可在「查看」中调整当前已投档位继续定投，再回来恢复定卖。</div>'
+      +'<div class="sell-grid">'
+      +'<div class="sell-m"><div class="k">本轮待卖总额</div><div class="v">'+num(sp.total)+'</div></div>'
+      +'<div class="sell-m"><div class="k">累计已卖（含往轮）</div><div class="v">'+num(totalSold(sp))+'</div></div>'
+      +'<div class="sell-m"><div class="k">已完成</div><div class="v">'+c.k+' / '+c.W+' 周</div></div>'
+      +'<div class="sell-m"><div class="k">本轮剩余</div><div class="v">'+num(c.remain)+'</div></div>'
+      +'</div>'
+      +'<div class="sell-actions"><button class="sell-btn" data-act="sellOpenResume" data-id="'+id+'">恢复定卖</button>'
+      +'<button class="sell-btn ghost" data-act="sellReset" data-id="'+id+'">重设定卖</button></div>';
+    if(resumeOpenId===id)h+=resumeOptionsHtml(sp,newCum,'sell',id);
+    return h+sellLogHtml(sp);
+  }
+  return '<div class="sell-grid">'
+    +'<div class="sell-m"><div class="k">'+(sp.history&&sp.history.length?'本轮待卖本金':'累计投入（第 '+sp.baseStep+' 档）')+'</div><div class="v">'+num(sp.total)+'</div></div>'
+    +'<div class="sell-m"><div class="k">每周卖出</div><div class="v">'+num(c.weekly)+'</div></div>'
+    +'<div class="sell-m"><div class="k">已完成</div><div class="v">'+c.k+' / '+c.W+' 周</div></div>'
+    +'<div class="sell-m"><div class="k">剩余金额</div><div class="v">'+num(c.remain)+'</div></div>'
+    +'</div>'
+    +'<div class="sell-bar"><i style="width:'+pct+'%"></i></div>'
+    +'<div class="sell-dates">开始 <b>'+sp.startAt+'</b> · 下次应卖 <b>'+c.nextDue+'</b> · 预估卖完 <b>'+c.endEst+'</b>'
+    +(c.lateDays>0&&!c.done?' <span class="late">（已过应卖日 '+c.lateDays+' 天，预估时间已顺延）</span>':'')+'</div>'
+    +'<div class="sell-actions" style="align-items:center">'
+    +'<label style="margin:0;white-space:nowrap">定卖周数</label>'
+    +'<input type="number" id="editWeeks-'+id+'" value="'+c.W+'" min="1" max="260" style="width:86px">'
+    +'<button class="sell-btn ghost" data-act="sellApplyWeeks" data-id="'+id+'">应用周数</button>'
+    +(!c.done?'<button class="sell-btn" data-act="sellOnce" data-id="'+id+'">本次已卖 · 记一次</button>':'<button class="sell-btn" disabled>已全部卖完</button>')
+    +(!c.done?'<button class="sell-btn ghost" data-act="sellPause" data-id="'+id+'">暂停定卖</button>':'')
+    +'<button class="sell-btn ghost" data-act="sellReset" data-id="'+id+'">重设定卖</button></div>'
+    +'<div class="sell-dates" style="font-size:11px">改周数后按新周数重算每期金额，已卖日期与次数保留；重设定卖则按当前档位重新开始。'
+    +(sp.history&&sp.history.length?' 累计已卖（含往轮）<b>'+num(totalSold(sp))+'</b> 元。':'')+'</div>'
+    +sellLogHtml(sp);
+}
+// 在已保存策略里操作定卖时，同步当前编辑态（若绑定该策略）
+function syncEditorSell(it){
+  state.activeStrategyId=it.id;
+  state.sellPlan=it.sellPlan?JSON.parse(JSON.stringify(it.sellPlan)):null;
+  renderSell();
 }
 function renderSaved(){
   const arr=savedStrategies,box=$('#savedList');
   if(!arr.length){box.innerHTML='<p class="foot" style="margin:0">还没有保存的策略。设置好参数后点「保存当前策略」。</p>';return;}
-  box.innerHTML=arr.map(it=>`
+  box.innerHTML=arr.map(it=>{
+    const sc=it.sellPlan?sellCalc(it.sellPlan):null;
+    const openDetail=openDetailIds.has(it.id),openSell=openSellId===it.id;
+    return `
     <div class="saved-item" data-id="${it.id}">
       <div class="saved-head">
         <div><b>${escapeHtml(it.name)}</b><span class="tag">${VT[it.vtype]||it.vtype}</span></div>
         <div class="saved-actions">
-          <button class="mini" data-act="view">查看</button>
+          <button class="mini" data-act="view">${openDetail?'收起':'查看'}</button>
+          <button class="mini" data-act="sell">${openSell?'收起定卖':'定卖'}</button>
           <button class="mini" data-act="load">载入</button>
           <button class="mini danger" data-act="del">删除</button>
         </div>
       </div>
-      <div class="saved-meta">D ${((it.D||0)*100).toFixed(1)}% · ${it.N||'—'}份 · 每档${((it.p||0)*100).toFixed(1)}% · 资金${num(it.capital)} · 当前第<b style="color:var(--accent)">${it.curStep||1}</b>档 · ${fmtTime(it.savedAt)}</div>
-      <div class="saved-detail" style="display:none">${detailTable(it)}</div>
-    </div>`).join('');
+      <div class="saved-meta">D ${((it.D||0)*100).toFixed(1)}% · ${it.N||'—'}份 · 每档${((it.p||0)*100).toFixed(1)}% · 资金${num(it.capital)} · 当前第<b style="color:var(--accent)">${it.curStep||1}</b>档 · ${fmtTime(it.savedAt)}${sc?' · <span style="color:var(--warn)">定卖'+(sc.paused?'已暂停':'')+' '+sc.k+'/'+sc.W+' 周</span>':''}</div>
+      <div class="saved-detail" style="display:${openDetail?'block':'none'}">${detailTable(it)}</div>
+      <div class="sell-editor" style="display:${openSell?'block':'none'}">${openSell?savedSellEditorHtml(it):''}</div>
+    </div>`;
+  }).join('');
 }
 function bindSaved(){
   $('#savedList').onclick=e=>{
@@ -488,38 +899,100 @@ function bindSaved(){
     if(act==='del'){
       if(!confirm('确定删除「'+it.name+'」？'))return;
       savedStrategies=savedStrategies.filter(x=>x.id!==id);
+      if(state.activeStrategyId===id)state.activeStrategyId=null;
+      if(openSellId===id)openSellId=null;
+      if(resumeOpenId===id)resumeOpenId=null;
+      openDetailIds.delete(id);
       renderSaved();
       pushStrategies('已删除「'+it.name+'」');
     }
     else if(act==='view'){
-      const d=item.querySelector('.saved-detail');
-      const show=d.style.display==='none';
-      d.style.display=show?'block':'none';btn.textContent=show?'收起':'查看';
+      if(openDetailIds.has(id))openDetailIds.delete(id);else openDetailIds.add(id);
+      renderSaved();
+    }else if(act==='sell'){
+      openSellId=openSellId===id?null:id;
+      if(openSellId!==id)resumeOpenId=null;
+      renderSaved();
+    }else if(act==='sellStart'){
+      const w=clampWeeks((item.querySelector('#sellWeeks-'+id)||{}).value)||DEFAULT_SELL_WEEKS;
+      const row=(it.rows||[])[(it.curStep||1)-1]||(it.rows||[])[0];
+      it.sellPlan=startSellPlan({total:Math.round(row?row.cumAmt:0),baseStep:it.curStep||1},w);
+      resumeOpenId=null;syncEditorSell(it);renderSaved();
+      pushStrategies('✓ 已为「'+it.name+'」启动定卖 1/'+w+' 周（今天即第 1 次）');
+    }else if(act==='sellOnce'){
+      const sp=it.sellPlan;if(!sp)return;
+      const r=recordSellOnce(sp);if(!r)return;
+      syncEditorSell(it);renderSaved();
+      pushStrategies('已记录「'+it.name+'」第 '+r.n+' 次卖出 '+num(r.amt)+' 元');
+    }else if(act==='sellApplyWeeks'){
+      const sp=it.sellPlan;if(!sp)return;
+      const err=editSellWeeks(sp,clampWeeks((item.querySelector('#editWeeks-'+id)||{}).value));
+      if(err){cloudMsg(err,'err');return;}
+      syncEditorSell(it);renderSaved();
+      pushStrategies('已把「'+it.name+'」定卖改为 '+sp.weeks+' 周，每周金额已重算');
+    }else if(act==='sellPause'){
+      const sp=it.sellPlan;if(!sp)return;
+      const c=sellCalc(sp);if(!c||c.done)return;
+      pauseSellPlan(sp);resumeOpenId=null;
+      syncEditorSell(it);renderSaved();
+      pushStrategies('✓ 已暂停「'+it.name+'」定卖于 '+c.k+'/'+c.W+' 周，可调整档位继续定投');
+    }else if(act==='sellOpenResume'){
+      resumeOpenId=id;renderSaved();
+    }else if(act==='sellResumeCancel'){
+      resumeOpenId=null;renderSaved();
+    }else if(act==='sellResumeKeep'){
+      const sp=it.sellPlan;if(!sp)return;
+      resumeSellKeep(sp);resumeOpenId=null;
+      syncEditorSell(it);renderSaved();
+      const c=sellCalc(sp);
+      pushStrategies('✓ 已按原计划续卖「'+it.name+'」'+c.k+'/'+c.W+' 周');
+    }else if(act==='sellResumeRecalc'){
+      const sp=it.sellPlan;if(!sp)return;
+      const w=clampWeeks((item.querySelector('#resumeWeeks-sell')||{}).value);
+      const row=(it.rows||[])[(it.curStep||1)-1]||(it.rows||[])[0];
+      const err=resumeSellRecalc(sp,row?Math.round(row.cumAmt):0,w,it.curStep||1);
+      if(err){cloudMsg(err,'err');return;}
+      resumeOpenId=null;syncEditorSell(it);renderSaved();
+      pushStrategies('✓ 已按新投入重算「'+it.name+'」定卖：本轮待卖 '+num(sp.total)+' 元，'+sp.weeks+' 周');
+    }else if(act==='sellReset'){
+      it.sellPlan=null;resumeOpenId=null;
+      syncEditorSell(it);renderSaved();
+      pushStrategies('已重设「'+it.name+'」定卖，可重新选择周数');
+    }else if(act==='sellPreset'||act==='sellResumePreset'){
+      const inp=item.querySelector(act==='sellResumePreset'?'#resumeWeeks-sell':'#sellWeeks-'+id);if(!inp)return;
+      inp.value=btn.dataset.w;
+      if(act==='sellPreset'){
+        const row=(it.rows||[])[(it.curStep||1)-1]||(it.rows||[])[0];
+        const pv=item.querySelector('#sellPreview-'+id);
+        if(pv)pv.innerHTML=sellPreviewHtml(row?Math.round(row.cumAmt):0,+btn.dataset.w);
+      }
+      btn.parentNode.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===btn));
     }else if(act==='load'){
-      state.name=it.name;state.vtype=it.vtype;state.cur=it.cur;state.ext=it.ext;
-      state.mode='manual';state.manualN=it.N;state.manualP=it.p;
-      state.weight=it.weight;state.capital=it.capital;state.curStep=it.curStep||1;
-      $('#indexName').value=state.name;$('#vtype').value=state.vtype;
-      $('#cur').value=state.cur;$('#ext').value=state.ext;$('#capital').value=state.capital;
-      $('#extLabel').textContent=LOW_IS_CHEAP(state.vtype)?'历史最低值':'历史最高值';
-      $('#manualN').value=state.manualN;$('#manualP').value=(state.manualP*100).toFixed(1);
-      $('#manualBox').style.display='block';
-      setSeg('mode','manual');setSeg('weight',state.weight);
-      render();window.scrollTo({top:0,behavior:'smooth'});
+      applyStrategy(it);window.scrollTo({top:0,behavior:'smooth'});
     }
   };
-  // 已保存策略里直接改「当前档位」：局部更新，保持展开状态，并同步服务器
+  // 已保存策略里直接改「当前档位」：局部更新，保持展开状态，并同步
   $('#savedList').onchange=e=>{
     const sel=e.target.closest('select.stepSel');if(!sel)return;
     const item=sel.closest('.saved-item'),id=+item.dataset.id;
     const it=savedStrategies.find(x=>x.id===id);if(!it)return;
     it.curStep=+sel.value;
-    // 局部重绘该条：meta 行 + 详情表（保持详情展开、查看按钮文字不变）
     const meta=item.querySelector('.saved-meta');
     if(meta) meta.innerHTML=meta.innerHTML.replace(/当前第<b[^>]*>\d+<\/b>档/,'当前第<b style="color:var(--accent)">'+it.curStep+'</b>档');
     const d=item.querySelector('.saved-detail');
     if(d && d.style.display!=='none') d.innerHTML=detailTable(it);
     pushStrategies('已将「'+it.name+'」当前档位改为第 '+it.curStep+' 档');
+  };
+  $('#savedList').oninput=e=>{
+    const m=String(e.target.id||'').match(/^sellWeeks-(\d+)$/);if(!m)return;
+    const id=+m[1],item=e.target.closest('.saved-item');
+    const it=savedStrategies.find(x=>x.id===id);if(!it||!item)return;
+    const w=clampWeeks(e.target.value)||DEFAULT_SELL_WEEKS;
+    const row=(it.rows||[])[(it.curStep||1)-1]||(it.rows||[])[0];
+    const pv=item.querySelector('#sellPreview-'+id);
+    if(pv)pv.innerHTML=sellPreviewHtml(row?Math.round(row.cumAmt):0,w);
+    const presets=item.querySelector('.sell-presets');
+    if(presets)presets.querySelectorAll('button').forEach(x=>x.classList.toggle('on',+x.dataset.w===w));
   };
 }
 // ===== 账号认证 =====
@@ -547,24 +1020,79 @@ async function doAuth(){
   }catch(e){authMsg(e.message,'err');}
 }
 async function doLogout(){
+  if(!SERVER_MODE)return;
   try{await api('/api/logout',{method:'POST'})}catch(e){}
-  currentUser=null;savedStrategies=[];
+  currentUser=null;savedStrategies=[];state.activeStrategyId=null;state.sellPlan=null;
+  openSellId=null;resumeOpenMain=false;resumeOpenId=null;openDetailIds.clear();
+  renderSell();
   $('#appView').style.display='none';$('#authView').style.display='flex';
   setAuthMode('login');
 }
 function enterApp(){
   $('#authView').style.display='none';$('#appView').style.display='block';
-  $('#userBar').innerHTML='已登录：<b>'+escapeHtml(currentUser)+'</b>';
+  $('#userBar').innerHTML=SERVER_MODE?('已登录：<b>'+escapeHtml(currentUser)+'</b>'):'<b>本地演示</b> · 免登录';
   render();
   loadStrategies();
 }
+function applyStrategy(it){
+  state.name=it.name;state.vtype=it.vtype;state.cur=it.cur;state.ext=it.ext;
+  state.mode='manual';state.manualN=it.N;state.manualP=it.p;
+  state.weight=it.weight;state.capital=it.capital;state.curStep=it.curStep||1;
+  state.sellPlan=it.sellPlan?JSON.parse(JSON.stringify(it.sellPlan)):null;
+  state.activeStrategyId=it.id;
+  $('#indexName').value=state.name;$('#vtype').value=state.vtype;
+  $('#cur').value=state.cur;$('#ext').value=state.ext;$('#capital').value=state.capital;
+  $('#extLabel').textContent=LOW_IS_CHEAP(state.vtype)?'历史最低值':'历史最高值';
+  $('#manualN').value=state.manualN;$('#manualP').value=(state.manualP*100).toFixed(1);
+  $('#manualBox').style.display='block';
+  setSeg('mode','manual');setSeg('weight',state.weight);
+  render();
+}
+// 兼容旧版数据：启动当天未记第 1 次的定卖计划，补记一次，统一为 1/W 起算
+function migrateSellPlans(){
+  let changed=false;
+  savedStrategies.forEach(it=>{
+    const sp=it.sellPlan;
+    if(sp&&sp.active){
+      if(!sp.status)sp.status='active';
+      if(Array.isArray(sp.done)&&sp.done.length===0){
+        sp.done.push({date:sp.startAt||todayStr(),amount:sellAmt(sp.total,sp.weeks,1)});
+        changed=true;
+      }
+    }
+  });
+  return changed;
+}
+// 打开页面时自动恢复最近一条「进行中」的定卖；暂停态不自动载入，避免打断继续定投
+function autoResumeSell(){
+  const it=savedStrategies.find(x=>{
+    if(!x.sellPlan||!x.sellPlan.active)return false;
+    const c=sellCalc(x.sellPlan);return c&&!c.done&&!c.paused;
+  });
+  if(!it)return '';
+  applyStrategy(it);
+  const c=sellCalc(it.sellPlan);
+  return ' · 已自动恢复「'+it.name+'」定卖进度 '+c.k+'/'+c.W+' 周';
+}
 async function loadStrategies(){
+  if(!SERVER_MODE){
+    try{
+      const a=JSON.parse(localStorage.getItem(LOCAL_KEY)||'[]');
+      savedStrategies=Array.isArray(a)?a:[];
+    }catch(e){savedStrategies=[];}
+    if(migrateSellPlans())await pushStrategies('已同步旧定卖进度（启动当天计第 1 次）');
+    renderSaved();
+    cloudMsg('✓ 本地演示模式，无需登录，策略保存在本机浏览器。'+autoResumeSell(),'ok');
+    $('#cloudMeta').textContent='本地演示模式 · 上传到服务器部署后将自动切换为账号登录 + 服务端存储';
+    return;
+  }
   cloudMsg('正在加载服务器策略…','busy');
   try{
     const j=await api('/api/strategies');
     savedStrategies=Array.isArray(j.strategies)?j.strategies:[];
+    if(migrateSellPlans())await pushStrategies('已同步旧定卖进度（启动当天计第 1 次）');
     renderSaved();
-    cloudMsg('✓ 已连接服务器，策略数与账号「'+currentUser+'」同步。','ok');
+    cloudMsg('✓ 已连接服务器，策略数与账号「'+currentUser+'」同步。'+autoResumeSell(),'ok');
     $('#cloudMeta').textContent=j.updatedAt?('上次保存：'+fmtTime(j.updatedAt)+' · 账号 '+currentUser):('账号 '+currentUser+' · 暂无保存记录');
   }catch(e){
     cloudMsg('加载失败：'+e.message,'err');
@@ -572,6 +1100,21 @@ async function loadStrategies(){
 }
 async function bootstrap(){
   bind();bindSaved();render();renderSaved();
+  // 探测后端：有 /api/health 说明部署在服务端（需登录）；静态预览/双击打开则进入本地演示
+  let hasServer=false;
+  try{
+    const r=await fetch('/api/health',{credentials:'same-origin',cache:'no-store'});
+    const j=await r.json();
+    hasServer=!!(r.ok&&j&&j.ok);
+  }catch(e){}
+  SERVER_MODE=hasServer;
+  if(!SERVER_MODE){
+    currentUser='本地演示';
+    $('#logoutBtn').style.display='none';
+    $('#cloudTip').innerHTML='当前为<b>本地演示模式</b>，无需登录，策略保存在本机浏览器，仅供你本地验证。部署到服务器后会自动切换为<b>账号登录 + 服务端存储</b>，本地演示数据不会自动上传。';
+    enterApp();
+    return;
+  }
   try{
     const me=await api('/api/me');
     currentUser=me.username;
